@@ -96,7 +96,9 @@ export function ParticipantDetailPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((s) => (
+        {stats
+          .filter((s) => Boolean(s.handle) || s.syncStatus === "SYNCED")
+          .map((s) => (
           <RatingCard
             key={s.id}
             platform={s.platform}

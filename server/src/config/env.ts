@@ -64,8 +64,8 @@ const envSchema = z.object({
 
   // Admin Bootstrap
   ADMIN_NAME: z.string().default("Kaizen Admin"),
-  ADMIN_EMAIL: z.string().email().default("aaravpathak9984@gmail.com"),
-  ADMIN_PASSWORD: z.string().default("Aaravpathak321/"),
+  ADMIN_EMAIL: z.string().email().default("admin@gmail.com"),
+  ADMIN_PASSWORD: z.string().default("admin@123"),
 
   // Competitive Programming Integrations
   PLATFORM_SYNC_ENABLED: booleanTrueDefault,

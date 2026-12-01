@@ -98,8 +98,16 @@ export class PlatformService {
            extra_stats = CASE WHEN EXCLUDED.extra_stats <> '{}'::jsonb THEN EXCLUDED.extra_stats ELSE platform_stats.extra_stats END,
            is_mock_data = FALSE,
            last_synced_at = COALESCE(EXCLUDED.last_synced_at, platform_stats.last_synced_at),
-           sync_status = EXCLUDED.sync_status,
-           error_message = EXCLUDED.error_message,
+           sync_status = CASE
+             WHEN platform_stats.sync_status = 'SYNCED' AND EXCLUDED.sync_status = 'UNAVAILABLE'
+             THEN platform_stats.sync_status
+             ELSE EXCLUDED.sync_status
+           END,
+           error_message = CASE
+             WHEN platform_stats.sync_status = 'SYNCED' AND EXCLUDED.sync_status = 'UNAVAILABLE'
+             THEN ''
+             ELSE EXCLUDED.error_message
+           END,
            updated_at = NOW()
          RETURNING *`,
         [

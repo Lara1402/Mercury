@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import type { ParticipantItem } from "../lib/types";
@@ -12,6 +13,7 @@ interface ParticipantCardProps {
 }
 
 export function ParticipantCard({ participant, canBid = false }: ParticipantCardProps) {
+  const [imgError, setImgError] = useState(false);
   const cf = participant.statsSummary?.codeforcesRating;
   const lc = participant.statsSummary?.leetcodeRating;
   const cc = participant.statsSummary?.codechefRating;
@@ -22,10 +24,12 @@ export function ParticipantCard({ participant, canBid = false }: ParticipantCard
       <div>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            {participant.avatar ? (
+            {participant.avatar && !imgError ? (
               <img
                 src={participant.avatar}
                 alt={participant.displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
                 className="h-10 w-10 rounded-full border border-[var(--border-hairline)] object-cover grayscale"
               />
             ) : (
