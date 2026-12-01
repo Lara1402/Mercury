@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
-import type { AuctionItem, EventPhase, OwnerSummary, ParticipantItem, PlayerCategory } from "../lib/types";
+import type { AuctionItem, EventPhase, OwnerInviteItem, OwnerSummary, ParticipantItem, PlayerCategory } from "../lib/types";
 import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
+import { CODING_PLATFORMS } from "../lib/platforms";
 import { Tabs } from "../components/ui/Tabs";
 import { StatCard } from "../components/ui/StatCard";
 import { Currency } from "../components/ui/Currency";
@@ -10,6 +11,7 @@ import { Badge } from "../components/ui/Badge";
 import { DataTable } from "../components/ui/DataTable";
 import { ConfirmationDialog } from "../components/ui/ConfirmationDialog";
 import { LoadingState } from "../components/ui/LoadingState";
+import { ErrorState } from "../components/ui/ErrorState";
 import { useToast } from "../components/ui/Toast";
 
 interface AdminOverview {
@@ -48,17 +50,29 @@ export function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [auctions, setAuctions] = useState<AuctionItem[]>([]);
   const [owners, setOwners] = useState<OwnerSummary[]>([]);
+  const [ownerInvites, setOwnerInvites] = useState<OwnerInviteItem[]>([]);
   const [participants, setParticipants] = useState<ParticipantItem[]>([]);
   const [audits, setAudits] = useState<AuditItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
 
   const [newOwner, setNewOwner] = useState({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
+  const [inviteForm, setInviteForm] = useState({
+    emailsText: "",
+    ownerName: "",
+    ownerNumber: "",
+    initialBalance: "20000",
+  });
   const [newPlayer, setNewPlayer] = useState<{
     name: string;
     email: string;
     codeforcesHandle: string;
     leetcodeHandle: string;
+    codechefHandle: string;
+    hackerrankHandle: string;
+    gfgHandle: string;
+    githubUsername: string;
     category: PlayerCategory;
     year: string;
   }>({
@@ -66,24 +80,34 @@ export function AdminPage() {
     email: "",
     codeforcesHandle: "",
     leetcodeHandle: "",
+    codechefHandle: "",
+    hackerrankHandle: "",
+    gfgHandle: "",
+    githubUsername: "",
     category: "RISING_STAR",
     year: "1",
   });
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
-      const [ov, au, ow, pa, al] = await Promise.all([
+      const [ov, au, ow, inv, pa, al] = await Promise.all([
         api<AdminOverview>("/api/admin/overview"),
         api<{ auctions: AuctionItem[] }>("/api/auctions"),
         api<{ items: OwnerSummary[] }>("/api/owners"),
+        api<{ items: OwnerInviteItem[] }>("/api/admin/owner-invites"),
         api<{ items: ParticipantItem[] }>("/api/participants?limit=100"),
         api<{ items: AuditItem[] }>("/api/admin/audit-logs?limit=50"),
       ]);
       setOverview(ov);
       setAuctions(au.auctions);
       setOwners(ow.items);
+      setOwnerInvites(inv.items);
       setParticipants(pa.items);
       setAudits(al.items);
+    } catch (err) {
+      setLoadError(err instanceof ApiError ? err.message : "Unable to load the Admin Console.");
     } finally {
       setLoading(false);
     }
@@ -124,6 +148,45 @@ export function AdminPage() {
     }
   };
 
+  const handleAddOwnerInvites = async (e: FormEvent) => {
+    e.preventDefault();
+    const emails = inviteForm.emailsText
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (emails.length === 0) {
+      pushToast("Enter at least one owner email", "error");
+      return;
+    }
+
+    try {
+      await api("/api/admin/owner-invites", {
+        method: "POST",
+        body: JSON.stringify({
+          emails,
+          ownerName: emails.length === 1 ? inviteForm.ownerName : "",
+          ownerNumber: emails.length === 1 && inviteForm.ownerNumber ? Number(inviteForm.ownerNumber) : null,
+          initialBalance: inviteForm.initialBalance ? Number(inviteForm.initialBalance) : null,
+        }),
+      });
+      setInviteForm({ emailsText: "", ownerName: "", ownerNumber: "", initialBalance: "25000" });
+      pushToast(`Registered ${emails.length} owner email(s) for signup`, "success");
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to register owner emails", "error");
+    }
+  };
+
+  const handleDeleteInvite = async (inviteId: string) => {
+    try {
+      await api(`/api/admin/owner-invites/${inviteId}`, { method: "DELETE" });
+      pushToast("Owner email removed", "success");
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to remove owner email", "error");
+    }
+  };
+
   const handleCreatePlayer = async (e: FormEvent) => {
     e.preventDefault();
     try {
@@ -139,6 +202,10 @@ export function AdminPage() {
         email: "",
         codeforcesHandle: "",
         leetcodeHandle: "",
+        codechefHandle: "",
+        hackerrankHandle: "",
+        gfgHandle: "",
+        githubUsername: "",
         category: "RISING_STAR",
         year: "1",
       });
@@ -149,7 +216,15 @@ export function AdminPage() {
     }
   };
 
-  if (loading || !overview) return <LoadingState label="Loading admin console" />;
+  if (loading) return <LoadingState label="Loading admin console" />;
+  if (loadError || !overview) {
+    return (
+      <ErrorState
+        message={loadError || "Admin Console data is unavailable."}
+        onRetry={() => void loadAll()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -237,34 +312,46 @@ export function AdminPage() {
 
       {tab === "participants" && (
         <div className="space-y-6">
-          <form onSubmit={handleCreatePlayer} className="grid gap-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-7">
-            <input required placeholder="Name" value={newPlayer.name} onChange={(e) => setNewPlayer({ ...newPlayer, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input required type="email" placeholder="Email" value={newPlayer.email} onChange={(e) => setNewPlayer({ ...newPlayer, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input placeholder="CF handle" value={newPlayer.codeforcesHandle} onChange={(e) => setNewPlayer({ ...newPlayer, codeforcesHandle: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input placeholder="LC handle" value={newPlayer.leetcodeHandle} onChange={(e) => setNewPlayer({ ...newPlayer, leetcodeHandle: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <select
-              aria-label="Player category"
-              value={newPlayer.category}
-              onChange={(e) => setNewPlayer({ ...newPlayer, category: e.target.value as PlayerCategory })}
-              className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
-            >
-              <option value="MARQUEE">Marquee (4,000 KP)</option>
-              <option value="ELITE">Elite (3,000 KP)</option>
-              <option value="CHALLENGER">Challenger (2,000 KP)</option>
-              <option value="RISING_STAR">Rising Star (1,000 KP)</option>
-            </select>
-            <select
-              aria-label="Academic year"
-              value={newPlayer.year}
-              onChange={(e) => setNewPlayer({ ...newPlayer, year: e.target.value })}
-              className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
-            >
-              <option value="1">1st Year</option>
-              <option value="2">2nd Year</option>
-              <option value="3">3rd Year</option>
-              <option value="4">4th Year</option>
-            </select>
-            <Button type="submit" size="sm">Add participant</Button>
+          <form onSubmit={handleCreatePlayer} className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+            <div className="text-xs font-medium text-[var(--text-primary)]">Add participant manually</div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input required placeholder="Full name" value={newPlayer.name} onChange={(e) => setNewPlayer({ ...newPlayer, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="email" placeholder="Email" value={newPlayer.email} onChange={(e) => setNewPlayer({ ...newPlayer, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <select
+                aria-label="Player category"
+                value={newPlayer.category}
+                onChange={(e) => setNewPlayer({ ...newPlayer, category: e.target.value as PlayerCategory })}
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+              >
+                <option value="MARQUEE">Marquee (4,000 KP)</option>
+                <option value="ELITE">Elite (3,000 KP)</option>
+                <option value="CHALLENGER">Challenger (2,000 KP)</option>
+                <option value="RISING_STAR">Rising Star (1,000 KP)</option>
+              </select>
+              <select
+                aria-label="Academic year"
+                value={newPlayer.year}
+                onChange={(e) => setNewPlayer({ ...newPlayer, year: e.target.value })}
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+              >
+                <option value="1">1st Year</option>
+                <option value="2">2nd Year</option>
+                <option value="3">3rd Year</option>
+                <option value="4">4th Year</option>
+              </select>
+              {CODING_PLATFORMS.map((p) => (
+                <input
+                  key={p.key}
+                  placeholder={p.shortLabel + " link or handle"}
+                  value={newPlayer[p.key]}
+                  onChange={(e) => setNewPlayer({ ...newPlayer, [p.key]: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 font-mono text-xs"
+                />
+              ))}
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm">Add participant</Button>
+            </div>
           </form>
 
           <DataTable
@@ -313,13 +400,90 @@ export function AdminPage() {
 
       {tab === "owners" && (
         <div className="space-y-6">
-          <form onSubmit={handleCreateOwner} className="grid gap-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-6">
-            <input required placeholder="Owner name" value={newOwner.name} onChange={(e) => setNewOwner({ ...newOwner, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input required type="email" placeholder="Email" value={newOwner.email} onChange={(e) => setNewOwner({ ...newOwner, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input required type="password" placeholder="Password" value={newOwner.password} onChange={(e) => setNewOwner({ ...newOwner, password: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input required type="number" min={1} max={10} placeholder="#" value={newOwner.ownerNumber} onChange={(e) => setNewOwner({ ...newOwner, ownerNumber: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <input required type="number" min={0} placeholder="Initial KP" value={newOwner.initialBalance} onChange={(e) => setNewOwner({ ...newOwner, initialBalance: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-            <Button type="submit" size="sm">Create owner</Button>
+          <form onSubmit={handleAddOwnerInvites} className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+            <div>
+              <div className="text-xs font-medium text-[var(--text-primary)]">
+                Register Owner Emails (for Owner Sign Up)
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                Add one email or multiple comma/newline-separated emails so owners can sign up with their own password on the Sign Up page.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <textarea
+                required
+                rows={2}
+                placeholder="owner1@example.com, owner2@example.com"
+                value={inviteForm.emailsText}
+                onChange={(e) => setInviteForm({ ...inviteForm, emailsText: e.target.value })}
+                className="sm:col-span-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] p-2.5 font-mono text-xs"
+              />
+              <input
+                placeholder="Team name (optional, single email)"
+                value={inviteForm.ownerName}
+                onChange={(e) => setInviteForm({ ...inviteForm, ownerName: e.target.value })}
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  placeholder="Slot #"
+                  value={inviteForm.ownerNumber}
+                  onChange={(e) => setInviteForm({ ...inviteForm, ownerNumber: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Initial KP"
+                  value={inviteForm.initialBalance}
+                  onChange={(e) => setInviteForm({ ...inviteForm, initialBalance: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm">Register owner email(s)</Button>
+            </div>
+          </form>
+
+          {ownerInvites.length > 0 && (
+            <DataTable
+              rows={ownerInvites}
+              rowKey={(i) => i.id}
+              columns={[
+                { key: "email", header: "Registered Owner Email", render: (i) => <span className="font-mono text-xs">{i.email}</span> },
+                { key: "name", header: "Team / Owner Name", render: (i) => i.claimedUserName || i.ownerName || "—" },
+                { key: "slot", header: "Slot #", render: (i) => (i.ownerNumber ? `#${i.ownerNumber}` : "Auto") },
+                { key: "kp", header: "Initial KP", align: "right", render: (i) => <Currency amount={i.initialBalance ?? overview.eventSettings.initialOwnerKP} size="sm" /> },
+                { key: "status", header: "Signup Status", render: (i) => <Badge tone={i.claimedUserId ? "solid" : "default"}>{i.claimedUserId ? "Signed up" : "Pending signup"}</Badge> },
+                {
+                  key: "actions",
+                  header: "Action",
+                  align: "right",
+                  render: (i) =>
+                    i.claimedUserId ? null : (
+                      <Button size="sm" variant="danger" onClick={() => handleDeleteInvite(i.id)}>
+                        Remove
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+          )}
+
+          <form onSubmit={handleCreateOwner} className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+            <div className="text-xs font-medium text-[var(--text-primary)]">Or create owner account directly</div>
+            <div className="grid gap-3 sm:grid-cols-6">
+              <input required placeholder="Owner name" value={newOwner.name} onChange={(e) => setNewOwner({ ...newOwner, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="email" placeholder="Email" value={newOwner.email} onChange={(e) => setNewOwner({ ...newOwner, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="password" placeholder="Password" value={newOwner.password} onChange={(e) => setNewOwner({ ...newOwner, password: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="number" min={1} max={10} placeholder="#" value={newOwner.ownerNumber} onChange={(e) => setNewOwner({ ...newOwner, ownerNumber: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="number" min={0} placeholder="Initial KP" value={newOwner.initialBalance} onChange={(e) => setNewOwner({ ...newOwner, initialBalance: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <Button type="submit" size="sm">Create owner</Button>
+            </div>
           </form>
 
           <DataTable

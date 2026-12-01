@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { ParticipantItem } from "../lib/types";
 import { SearchBar } from "../components/ui/SearchBar";
@@ -9,6 +9,7 @@ import { Pagination } from "../components/ui/Pagination";
 import { ParticipantCard } from "../components/ParticipantCard";
 import { LoadingState } from "../components/ui/LoadingState";
 import { EmptyState } from "../components/ui/EmptyState";
+import { ErrorState } from "../components/ui/ErrorState";
 
 export function PlayersPage() {
   const { user } = useAuth();
@@ -24,9 +25,11 @@ export function PlayersPage() {
   const [items, setItems] = useState<ParticipantItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const loadPlayers = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const qs = new URLSearchParams({
         search,
@@ -44,6 +47,8 @@ export function PlayersPage() {
       );
       setItems(res.items);
       setTotal(res.total);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Unable to load participants.");
     } finally {
       setLoading(false);
     }
@@ -171,6 +176,8 @@ export function PlayersPage() {
 
       {loading ? (
         <LoadingState label="Loading participants" />
+      ) : error ? (
+        <ErrorState message={error} onRetry={() => void loadPlayers()} />
       ) : items.length === 0 ? (
         <EmptyState title="No matching participants" description="Adjust search or filter criteria." />
       ) : (
