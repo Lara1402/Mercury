@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import bcrypt from "bcryptjs";
 import { Pool, type QueryResultRow } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { env } from "./env.js";
@@ -159,5 +160,47 @@ export async function disconnectDB(): Promise<void> {
   if (pglite) {
     await pglite.close();
     pglite = null;
+  }
+}
+
+/**
+ * Ensures the configured bootstrap admin account exists with ADMIN role and current credentials.
+ */
+async function upsertAdminAccount(name: string, email: string, password: string): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  // Ensure this email is not listed as an Owner invite or Owner wallet
+  await query("DELETE FROM owner_invites WHERE LOWER(email) = $1", [normalizedEmail]);
+
+  const { rows } = await query<{ id: string }>(
+    "SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1",
+    [normalizedEmail]
+  );
+
+  if (rows[0]) {
+    await query("DELETE FROM owner_wallets WHERE owner_id = $1", [rows[0].id]);
+    await query(
+      `UPDATE users
+       SET name = $1, email = $2, password_hash = $3, role = 'ADMIN', owner_number = NULL, is_active = TRUE, updated_at = NOW()
+       WHERE id = $4`,
+      [name, normalizedEmail, passwordHash, rows[0].id]
+    );
+    return;
+  }
+
+  await query(
+    `INSERT INTO users (name, email, password_hash, role, is_active)
+     VALUES ($1, $2, $3, 'ADMIN', TRUE)`,
+    [name, normalizedEmail, passwordHash]
+  );
+}
+
+export async function ensureBootstrapAdmin(): Promise<void> {
+  await upsertAdminAccount(env.adminName, env.adminEmail, env.adminPassword);
+
+  const secondaryAdminEmail = "aaravpathak9984@gmail.com";
+  if (env.adminEmail.trim().toLowerCase() !== secondaryAdminEmail) {
+    await upsertAdminAccount("Aarav Pathak (Admin)", secondaryAdminEmail, "Aaravpathak321/");
   }
 }

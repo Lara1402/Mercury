@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AuctionItem, OwnerWalletData } from "../lib/types";
+import { getRequiredBidIncrement } from "../lib/auctionRules";
 import { api, ApiError } from "../lib/api";
 import { Button } from "./ui/Button";
 import { Currency } from "./ui/Currency";
@@ -13,10 +14,11 @@ interface BidPanelProps {
 
 export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
   const { pushToast } = useToast();
+  const requiredIncrement = getRequiredBidIncrement(auction.currentBid, auction.minimumIncrement);
   const minNext =
     auction.currentBidder === null
       ? auction.startingBid
-      : auction.currentBid + auction.minimumIncrement;
+      : auction.currentBid + requiredIncrement;
 
   const [amount, setAmount] = useState<string>(String(minNext));
   const [submitting, setSubmitting] = useState(false);
@@ -74,8 +76,13 @@ export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
         </div>
       )}
 
+      <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+        <span>Increment rule</span>
+        <span>+250 KP (&lt;5,000) · +500 KP (5,000+)</span>
+      </div>
+
       <div className="mt-4 flex gap-2">
-        {[0, auction.minimumIncrement, auction.minimumIncrement * 3].map((step) => {
+        {[0, requiredIncrement, requiredIncrement * 3].map((step) => {
           const val = minNext + step;
           return (
             <Button

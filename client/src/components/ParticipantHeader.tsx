@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import type { ParticipantItem } from "../lib/types";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { CODING_PLATFORMS, getPlatformProfileUrl } from "../lib/platforms";
 import { Badge } from "./ui/Badge";
 
 export function ParticipantHeader({ participant }: { participant: ParticipantItem }) {
+  const [imgError, setImgError] = useState(false);
   const links = CODING_PLATFORMS.map((p) => {
     const handle = participant[p.key];
     const url = participant.platformLinks?.[p.platform] ?? getPlatformProfileUrl(handle, p.platform);
@@ -13,10 +16,12 @@ export function ParticipantHeader({ participant }: { participant: ParticipantIte
   return (
     <div className="flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center">
       <div className="flex items-center gap-4">
-        {participant.avatar ? (
+        {participant.avatar && !imgError ? (
           <img
             src={participant.avatar}
             alt={participant.displayName}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
             className="h-14 w-14 rounded-full border border-[var(--border-hairline)] object-cover grayscale"
           />
         ) : (
@@ -36,8 +41,15 @@ export function ParticipantHeader({ participant }: { participant: ParticipantIte
               </Badge>
             )}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <span className="font-mono">{participant.participantId}</span>
+            {participant.category && (
+              <Badge tone="solid">{CATEGORY_LABELS[participant.category]}</Badge>
+            )}
+            {participant.year && <Badge>{formatYearLabel(participant.year)}</Badge>}
+            {typeof participant.basePrice === "number" && (
+              <Badge>Base: {participant.basePrice.toLocaleString()} KP</Badge>
+            )}
             {participant.ownerId && (
               <span>
                 Owner: <strong className="font-medium text-[var(--text-primary)]">{participant.ownerId.name}</strong>

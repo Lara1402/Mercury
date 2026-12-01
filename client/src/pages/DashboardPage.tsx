@@ -10,10 +10,9 @@ import { WalletCard } from "../components/WalletCard";
 import { BidHistory } from "../components/BidHistory";
 import { LoadingState } from "../components/ui/LoadingState";
 import { ErrorState } from "../components/ui/ErrorState";
-import { Badge } from "../components/ui/Badge";
 
 export function DashboardPage() {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const [wallet, setWallet] = useState<OwnerWalletData | null>(null);
   const [liveAuction, setLiveAuction] = useState<AuctionItem | null>(null);
   const [recentBids, setRecentBids] = useState<BidItem[]>([]);
@@ -90,17 +89,6 @@ export function DashboardPage() {
             }
             sublabel={liveAuction ? liveAuction.participant.displayName : "Waiting for admin to start"}
           />
-        </div>
-      )}
-
-      {user?.role === "PARTICIPANT" && profile && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <StatCard label="Participant ID" value={profile.participantId} />
-          <StatCard
-            label="Verification"
-            value={<Badge>{profile.profileVerified ? "Verified" : "Pending verification"}</Badge>}
-          />
-          <StatCard label="Auction status" value={profile.auctionStatus} />
         </div>
       )}
 

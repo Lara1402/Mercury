@@ -14,7 +14,6 @@ import { AuctionGroundPage } from "./pages/AuctionGroundPage";
 import { MyTeamPage } from "./pages/MyTeamPage";
 import { WalletPage } from "./pages/WalletPage";
 import { ActivityPage } from "./pages/ActivityPage";
-import { ProfilePage } from "./pages/ProfilePage";
 import { AdminPage } from "./pages/AdminPage";
 import type { UserRole } from "./lib/types";
 
@@ -45,7 +44,7 @@ function Protected({
       </main>
     );
   }
-  if (!user) return <Navigate to={loginPath} replace />;
+  if (!user || user.role === "PARTICIPANT") return <Navigate to={loginPath} replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
   return <AppShell>{children}</AppShell>;
 }
@@ -106,7 +105,6 @@ export function App() {
               <Route path="/team" element={<Protected roles={["OWNER"]}><MyTeamPage /></Protected>} />
               <Route path="/wallet" element={<Protected roles={["OWNER"]}><WalletPage /></Protected>} />
               <Route path="/activity" element={<Protected><ActivityPage /></Protected>} />
-              <Route path="/profile" element={<Protected roles={["PARTICIPANT"]}><ProfilePage /></Protected>} />
               <Route
                 path="/admin"
                 element={<Protected roles={["ADMIN"]} loginPath="/admin/login"><AdminPage /></Protected>}

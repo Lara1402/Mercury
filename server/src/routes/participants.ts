@@ -37,6 +37,8 @@ router.get("/", requireAuth, async (req, res, next) => {
     const {
       search = "",
       status = "",
+      category = "",
+      year = "",
       minCfRating = "",
       minLcRating = "",
       minSolved = "",
@@ -50,6 +52,14 @@ router.get("/", requireAuth, async (req, res, next) => {
     if (status && ["AVAILABLE", "LIVE", "SOLD", "UNSOLD", "WITHDRAWN"].includes(status)) {
       params.push(status);
       conditions.push(`p.auction_status = $${params.length}`);
+    }
+    if (category && ["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"].includes(category)) {
+      params.push(category);
+      conditions.push(`p.category = $${params.length}`);
+    }
+    if (year && ["1", "2", "3", "4"].includes(year)) {
+      params.push(Number(year));
+      conditions.push(`p.year = $${params.length}`);
     }
     if (search.trim()) {
       params.push(`%${search.trim()}%`);

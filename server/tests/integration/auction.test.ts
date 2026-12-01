@@ -133,8 +133,7 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
       password: "Password123!",
       codeforcesHandle: "tourist",
     });
-    expect(reg.status).toBe(201);
-    expect(reg.headers["set-cookie"]).toBeDefined();
+    expect(reg.status).toBe(403);
 
     // Participant cannot start auction or bid
     const pStart = await request(app)
@@ -544,25 +543,120 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
     expect(recTampered.mismatchCount).toBe(1);
   });
 
-  it("normalizes all 6 coding platform URLs/handles on signup and exposes canonical links", async () => {
-    const reg = await request(app).post("/api/auth/register").send({
-      role: "PARTICIPANT",
-      name: "Link Tester",
-      email: "links@test.local",
-      password: "Password123!",
-      codeforcesHandle: "https://codeforces.com/profile/tourist",
-      leetcodeHandle: "https://leetcode.com/u/neal_wu/",
-      codechefHandle: "https://www.codechef.com/users/gennady_cc",
-      hackerrankHandle: "https://www.hackerrank.com/profile/hr_coder",
-      gfgHandle: "https://www.geeksforgeeks.org/user/gfg_coder/",
-      githubUsername: "https://github.com/torvalds",
-    });
-    expect(reg.status).toBe(201);
-    const cookie = reg.headers["set-cookie"][0].split(";")[0];
+  it("enforces category base prices, dynamic 250/500 KP increments, max 5 squad, and mandatory year composition", async () => {
+    await query(
+      "UPDATE event_settings SET initial_owner_kp = 20000, default_starting_bid = 1000, minimum_increment = 250, max_participants_per_owner = 5 WHERE key = 'singleton'"
+    );
+
+    // Admin creates a Marquee 3rd-year player (base_price = 4000)
+    const createPRes = await request(app)
+      .post("/api/admin/participants")
+      .set("Cookie", adminCookie)
+      .send({
+        name: "Marquee Senior",
+        email: "marquee@test.local",
+        codeforcesHandle: "marquee_cf",
+        category: "MARQUEE",
+        year: 3,
+      });
+    expect(createPRes.status).toBe(201);
+    expect(createPRes.body.profile.category).toBe("MARQUEE");
+    expect(createPRes.body.profile.base_price).toBe(4000);
+    expect(createPRes.body.profile.year).toBe(3);
+
+    // Queued auction defaults starting_bid to category base_price (4000) and minimum_increment to 250
+    const createARes = await request(app)
+      .post("/api/admin/auction/create")
+      .set("Cookie", adminCookie)
+      .send({ participantId: createPRes.body.profile.id });
+    expect(createARes.status).toBe(201);
+    const marqueeAuctionId = createARes.body.auction.id as string;
+    expect(createARes.body.auction.starting_bid).toBe(4000);
+    expect(createARes.body.auction.minimum_increment).toBe(250);
+
+    // Give owner1 20,000 KP and simulate 2 already-acquired 3rd-year players (0 first-yr, 0 second-yr)
+    await query("UPDATE owner_wallets SET balance = 20000 WHERE owner_id = $1", [owner1Id]);
+    for (let i = 1; i <= 2; i++) {
+      const u = await query<{ id: string }>(
+        "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, 'hash', 'PARTICIPANT') RETURNING id",
+        [`Sen ${i}`, `sen${i}@test.local`]
+      );
+      await query(
+        `INSERT INTO participant_profiles (user_id, participant_id, display_name, year, category, base_price, profile_verified, auction_status, owner_id, acquired_price)
+         VALUES ($1, $2, $3, 3, 'ELITE', 3000, TRUE, 'SOLD', $4, 3000)`,
+        [u.rows[0].id, `KZ-90${i}`, `Sen ${i}`, owner1Id]
+      );
+    }
+
+    await request(app).post("/api/admin/auction/start").set("Cookie", owner1Cookie).send({ auctionId: marqueeAuctionId });
+
+    // Owner1 has 2 seniors and 3 slots left; buying another 3rd-year would leave 2 slots for 2 first-yr + 1 second-yr (3 needed) -> blocked
+    const compBlocked = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner1Cookie)
+      .send({ amount: 4000, idempotencyKey: "comp-block-1" });
+    expect(compBlocked.status).toBe(400);
+
+    // Owner2 has 0 players -> can bid 4000 (base), then +250 (<5000), then 5000, then +500 (>=5000)
+    await query("UPDATE owner_wallets SET balance = 20000 WHERE owner_id = $1", [owner2Id]);
+    const b4000 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 4000, idempotencyKey: "dyn-1" });
+    expect(b4000.status).toBe(201);
+
+    const bBad200 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 4200, idempotencyKey: "dyn-bad-200" });
+    expect(bBad200.status).toBe(400);
+
+    const b4250 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 4250, idempotencyKey: "dyn-2" });
+    expect(b4250.status).toBe(201);
+
+    const b5000 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 5000, idempotencyKey: "dyn-3" });
+    expect(b5000.status).toBe(201);
+
+    // At 5000 KP, +250 must be rejected; +500 (5500) must succeed
+    const b5250 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 5250, idempotencyKey: "dyn-bad-5250" });
+    expect(b5250.status).toBe(400);
+
+    const b5500 = await request(app)
+      .post(`/api/auctions/${marqueeAuctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 5500, idempotencyKey: "dyn-4" });
+    expect(b5500.status).toBe(201);
+  });
+
+  it("normalizes all 6 coding platform URLs/handles on admin participant creation and exposes canonical links", async () => {
+    const created = await request(app)
+      .post("/api/admin/participants")
+      .set("Cookie", adminCookie)
+      .send({
+        name: "Link Tester",
+        email: "links@test.local",
+        password: "Password123!",
+        codeforcesHandle: "https://codeforces.com/profile/tourist",
+        leetcodeHandle: "https://leetcode.com/u/neal_wu/",
+        codechefHandle: "https://www.codechef.com/users/gennady_cc",
+        hackerrankHandle: "https://www.hackerrank.com/profile/hr_coder",
+        gfgHandle: "https://www.geeksforgeeks.org/user/gfg_coder/",
+        githubUsername: "https://github.com/torvalds",
+      });
+    expect(created.status).toBe(201);
 
     const detail = await request(app)
-      .get(`/api/participants/${reg.body.profile.id}`)
-      .set("Cookie", cookie);
+      .get(`/api/participants/${created.body.profile.id}`)
+      .set("Cookie", adminCookie);
     expect(detail.status).toBe(200);
     expect(detail.body.profile.codeforcesHandle).toBe("tourist");
     expect(detail.body.profile.leetcodeHandle).toBe("neal_wu");
@@ -596,7 +690,7 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
         emails: ["newowner@test.local"],
         ownerName: "Team Three",
         ownerNumber: 3,
-        initialBalance: 25000,
+        initialBalance: 20000,
       });
     expect(inviteRes.status).toBe(201);
 
@@ -609,7 +703,7 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
     expect(ownerSignup.status).toBe(201);
     expect(ownerSignup.body.user.role).toBe("OWNER");
     expect(ownerSignup.body.user.ownerNumber).toBe(3);
-    expect(ownerSignup.body.wallet.balance).toBe(25000);
+    expect(ownerSignup.body.wallet.balance).toBe(20000);
 
     const listInvites = await request(app)
       .get("/api/admin/owner-invites")

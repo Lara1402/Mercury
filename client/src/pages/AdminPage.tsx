@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
-import type { AuctionItem, EventPhase, OwnerInviteItem, OwnerSummary, ParticipantItem } from "../lib/types";
+import type { AuctionItem, EventPhase, OwnerInviteItem, OwnerSummary, ParticipantItem, PlayerCategory } from "../lib/types";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { CODING_PLATFORMS } from "../lib/platforms";
 import { Tabs } from "../components/ui/Tabs";
 import { StatCard } from "../components/ui/StatCard";
@@ -56,14 +57,25 @@ export function AdminPage() {
   const [loadError, setLoadError] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
 
-  const [newOwner, setNewOwner] = useState({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "25000" });
+  const [newOwner, setNewOwner] = useState({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
   const [inviteForm, setInviteForm] = useState({
     emailsText: "",
     ownerName: "",
     ownerNumber: "",
-    initialBalance: "25000",
+    initialBalance: "20000",
   });
-  const [newPlayer, setNewPlayer] = useState({
+  const [newPlayer, setNewPlayer] = useState<{
+    name: string;
+    email: string;
+    codeforcesHandle: string;
+    leetcodeHandle: string;
+    codechefHandle: string;
+    hackerrankHandle: string;
+    gfgHandle: string;
+    githubUsername: string;
+    category: PlayerCategory;
+    year: string;
+  }>({
     name: "",
     email: "",
     codeforcesHandle: "",
@@ -72,6 +84,8 @@ export function AdminPage() {
     hackerrankHandle: "",
     gfgHandle: "",
     githubUsername: "",
+    category: "RISING_STAR",
+    year: "1",
   });
 
   const loadAll = useCallback(async () => {
@@ -126,7 +140,7 @@ export function AdminPage() {
           initialBalance: Number(newOwner.initialBalance),
         }),
       });
-      setNewOwner({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "25000" });
+      setNewOwner({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
       pushToast("Owner created", "success");
       await loadAll();
     } catch (err) {
@@ -178,7 +192,10 @@ export function AdminPage() {
     try {
       await api("/api/admin/participants", {
         method: "POST",
-        body: JSON.stringify(newPlayer),
+        body: JSON.stringify({
+          ...newPlayer,
+          year: Number(newPlayer.year),
+        }),
       });
       setNewPlayer({
         name: "",
@@ -189,6 +206,8 @@ export function AdminPage() {
         hackerrankHandle: "",
         gfgHandle: "",
         githubUsername: "",
+        category: "RISING_STAR",
+        year: "1",
       });
       pushToast("Participant created", "success");
       await loadAll();
@@ -298,6 +317,28 @@ export function AdminPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <input required placeholder="Full name" value={newPlayer.name} onChange={(e) => setNewPlayer({ ...newPlayer, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
               <input required type="email" placeholder="Email" value={newPlayer.email} onChange={(e) => setNewPlayer({ ...newPlayer, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <select
+                aria-label="Player category"
+                value={newPlayer.category}
+                onChange={(e) => setNewPlayer({ ...newPlayer, category: e.target.value as PlayerCategory })}
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+              >
+                <option value="MARQUEE">Marquee (4,000 KP)</option>
+                <option value="ELITE">Elite (3,000 KP)</option>
+                <option value="CHALLENGER">Challenger (2,000 KP)</option>
+                <option value="RISING_STAR">Rising Star (1,000 KP)</option>
+              </select>
+              <select
+                aria-label="Academic year"
+                value={newPlayer.year}
+                onChange={(e) => setNewPlayer({ ...newPlayer, year: e.target.value })}
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+              >
+                <option value="1">1st Year</option>
+                <option value="2">2nd Year</option>
+                <option value="3">3rd Year</option>
+                <option value="4">4th Year</option>
+              </select>
               {CODING_PLATFORMS.map((p) => (
                 <input
                   key={p.key}
@@ -319,6 +360,17 @@ export function AdminPage() {
             columns={[
               { key: "id", header: "ID", render: (p) => <span className="font-mono text-xs">{p.participantId}</span> },
               { key: "name", header: "Name", render: (p) => p.displayName },
+              {
+                key: "tier",
+                header: "Category / Year",
+                render: (p) => (
+                  <div className="flex flex-wrap gap-1">
+                    {p.category && <Badge tone="solid">{CATEGORY_LABELS[p.category]}</Badge>}
+                    {p.year && <Badge>{formatYearLabel(p.year)}</Badge>}
+                    {typeof p.basePrice === "number" && <Badge>{p.basePrice.toLocaleString()} KP</Badge>}
+                  </div>
+                ),
+              },
               { key: "verified", header: "Verified", render: (p) => <Badge>{p.profileVerified ? "Verified" : "Pending"}</Badge> },
               { key: "status", header: "Status", render: (p) => <Badge>{p.auctionStatus}</Badge> },
               {

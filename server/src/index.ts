@@ -1,5 +1,5 @@
 import http from "node:http";
-import { connectDB, disconnectDB } from "./config/db.js";
+import { connectDB, disconnectDB, ensureBootstrapAdmin } from "./config/db.js";
 import { env } from "./config/env.js";
 import { createApp } from "./app.js";
 import { initSocket } from "./socket.js";
@@ -10,6 +10,7 @@ import { isShuttingDown, setShuttingDown } from "./utils/lifecycle.js";
 
 async function main() {
   await connectDB();
+  await ensureBootstrapAdmin();
   const app = createApp();
   const httpServer = http.createServer(app);
   const io = initSocket(httpServer);

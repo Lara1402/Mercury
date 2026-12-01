@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import type { ParticipantItem } from "../lib/types";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Currency } from "./ui/Currency";
@@ -11,6 +13,7 @@ interface ParticipantCardProps {
 }
 
 export function ParticipantCard({ participant, canBid = false }: ParticipantCardProps) {
+  const [imgError, setImgError] = useState(false);
   const cf = participant.statsSummary?.codeforcesRating;
   const lc = participant.statsSummary?.leetcodeRating;
   const cc = participant.statsSummary?.codechefRating;
@@ -21,10 +24,12 @@ export function ParticipantCard({ participant, canBid = false }: ParticipantCard
       <div>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            {participant.avatar ? (
+            {participant.avatar && !imgError ? (
               <img
                 src={participant.avatar}
                 alt={participant.displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
                 className="h-10 w-10 rounded-full border border-[var(--border-hairline)] object-cover grayscale"
               />
             ) : (
@@ -49,6 +54,16 @@ export function ParticipantCard({ participant, canBid = false }: ParticipantCard
           <Badge tone={participant.auctionStatus === "LIVE" ? "solid" : "default"}>
             {participant.auctionStatus}
           </Badge>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {participant.category && (
+            <Badge tone="solid">{CATEGORY_LABELS[participant.category]}</Badge>
+          )}
+          {participant.year && <Badge>{formatYearLabel(participant.year)}</Badge>}
+          {typeof participant.basePrice === "number" && (
+            <Badge>Base: {participant.basePrice.toLocaleString()} KP</Badge>
+          )}
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-hairline)] pt-3 text-xs">

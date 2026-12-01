@@ -21,6 +21,7 @@ import { Badge } from "../components/ui/Badge";
 import { LoadingState } from "../components/ui/LoadingState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { EmptyState } from "../components/ui/EmptyState";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 
 interface ActivityEvent {
   type: string;
@@ -207,6 +208,16 @@ export function AuctionGroundPage() {
                       {liveAuction.participant.participantId}
                     </div>
                   </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {liveAuction.participant.category && (
+                    <Badge tone="solid">{CATEGORY_LABELS[liveAuction.participant.category]}</Badge>
+                  )}
+                  {liveAuction.participant.year && (
+                    <Badge>{formatYearLabel(liveAuction.participant.year)}</Badge>
+                  )}
+                  <Badge>Base: {(liveAuction.participant.basePrice ?? liveAuction.startingBid).toLocaleString()} KP</Badge>
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-hairline)] pt-4 text-xs">

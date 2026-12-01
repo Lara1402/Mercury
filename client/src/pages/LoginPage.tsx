@@ -1,17 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Gavel, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { Gavel, ShieldCheck, type LucideIcon } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { UserRole } from "../lib/types";
 import { Button } from "../components/ui/Button";
 
-const PORTALS: Record<UserRole, { title: string; description: string; icon: LucideIcon }> = {
-  PARTICIPANT: {
-    title: "Participant",
-    description: "Your profile and coding stats",
-    icon: UserRound,
-  },
+type LoginPortalRole = "OWNER" | "ADMIN";
+
+const PORTALS: Record<LoginPortalRole, { title: string; description: string; icon: LucideIcon }> = {
   OWNER: {
     title: "Team owner",
     description: "Your team, wallet and bids",
@@ -24,17 +21,10 @@ const PORTALS: Record<UserRole, { title: string; description: string; icon: Luci
   },
 };
 
-const PORTAL_ROLES: UserRole[] = ["PARTICIPANT", "OWNER", "ADMIN"];
+const PORTAL_ROLES: LoginPortalRole[] = ["OWNER", "ADMIN"];
 
-function getPortalRole(value: string | null): UserRole {
-  switch (value?.toUpperCase()) {
-    case "OWNER":
-      return "OWNER";
-    case "ADMIN":
-      return "ADMIN";
-    default:
-      return "PARTICIPANT";
-  }
+function getPortalRole(value: string | null): LoginPortalRole {
+  return value?.toUpperCase() === "ADMIN" ? "ADMIN" : "OWNER";
 }
 
 function roleName(role: string): string {
@@ -75,6 +65,11 @@ export function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      if (result.user.role === "PARTICIPANT") {
+        await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+        setError("Participant portal is disabled. Participants are managed by the Admin.");
+        return;
+      }
       if (result.user.role !== portalRole) {
         try {
           await api("/api/auth/logout", { method: "POST" });
@@ -96,7 +91,7 @@ export function LoginPage() {
         setError("Your credentials were accepted, but this browser could not verify the session. Check cookie settings and try again.");
         return;
       }
-      navigate(user.role === "ADMIN" ? "/admin" : user.role === "PARTICIPANT" ? "/profile" : "/dashboard");
+      navigate(user.role === "ADMIN" ? "/admin" : "/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
     } finally {
@@ -124,7 +119,7 @@ export function LoginPage() {
           <p className="mt-1 text-xs text-[var(--text-muted)]">Sign in with the account type assigned to you.</p>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Choose a sign-in portal">
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Choose a sign-in portal">
           {PORTAL_ROLES.map((role) => {
             const option = PORTALS[role];
             const Icon = option.icon;
@@ -223,10 +218,10 @@ export function LoginPage() {
             <>
               New to KAIZEN?{" "}
               <Link
-                to={`/register?portal=${portalRole.toLowerCase()}`}
+                to="/register?portal=owner"
                 className="font-medium text-[var(--text-primary)] underline underline-offset-2"
               >
-                Sign up as {portalRole === "OWNER" ? "a team owner" : "a participant"}
+                Sign up as a team owner
               </Link>
             </>
           )}

@@ -45,8 +45,8 @@ export async function findUserById(userId: string): Promise<AuthUserRow | null> 
 
 export async function findUserByEmail(email: string): Promise<(AuthUserRow & { password_hash: string }) | null> {
   const { rows } = await query<AuthUserRow & { password_hash: string }>(
-    "SELECT id, name, email, password_hash, role, owner_number, is_active FROM users WHERE email = $1",
-    [email.toLowerCase()]
+    "SELECT id, name, email, password_hash, role, owner_number, is_active FROM users WHERE LOWER(email) = LOWER($1)",
+    [email.trim().toLowerCase()]
   );
   return rows[0] ?? null;
 }

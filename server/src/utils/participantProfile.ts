@@ -13,6 +13,9 @@ export interface ParticipantProfileRow {
   hackerrank_handle: string | null;
   gfg_handle: string | null;
   github_username: string | null;
+  year?: number | null;
+  category?: string;
+  base_price?: number;
   profile_verified: boolean;
   auction_status: string;
   owner_id: string | null;
@@ -36,6 +39,9 @@ export function mapParticipantProfile(profile: ParticipantProfileRow) {
     hackerrankHandle: profile.hackerrank_handle ?? "",
     gfgHandle: profile.gfg_handle ?? "",
     githubUsername: profile.github_username ?? "",
+    year: profile.year ?? null,
+    category: profile.category ?? "RISING_STAR",
+    basePrice: profile.base_price ?? 1000,
     platformLinks: buildPlatformLinks({
       codeforcesHandle: profile.codeforces_handle,
       codechefHandle: profile.codechef_handle,

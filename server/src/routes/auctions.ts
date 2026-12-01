@@ -34,6 +34,9 @@ interface AuctionJoinRow {
   p_hr: string;
   p_gfg: string;
   p_gh: string;
+  p_year: number | null;
+  p_category: string;
+  p_base_price: number;
   p_verified: boolean;
   p_status: string;
   cb_name: string | null;
@@ -66,6 +69,9 @@ function mapAuction(a: AuctionJoinRow) {
       hackerrankHandle: a.p_hr ?? "",
       gfgHandle: a.p_gfg ?? "",
       githubUsername: a.p_gh,
+      year: a.p_year ?? null,
+      category: a.p_category ?? "RISING_STAR",
+      basePrice: a.p_base_price ?? a.starting_bid,
       profileVerified: a.p_verified,
       auctionStatus: a.p_status,
     },
@@ -81,7 +87,8 @@ const AUCTION_SELECT = `
          p.participant_id AS p_code, p.display_name AS p_name, p.avatar AS p_avatar,
          p.codeforces_handle AS p_cf, p.codechef_handle AS p_cc, p.leetcode_handle AS p_lc,
          p.hackerrank_handle AS p_hr, p.gfg_handle AS p_gfg,
-         p.github_username AS p_gh, p.profile_verified AS p_verified, p.auction_status AS p_status,
+         p.github_username AS p_gh, p.year AS p_year, p.category AS p_category, p.base_price AS p_base_price,
+         p.profile_verified AS p_verified, p.auction_status AS p_status,
          cb.name AS cb_name, cb.owner_number AS cb_number,
          w.name AS w_name, w.owner_number AS w_number
   FROM auctions a
