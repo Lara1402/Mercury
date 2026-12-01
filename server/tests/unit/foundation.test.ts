@@ -17,7 +17,7 @@ describe("Task 1: Server Foundation", () => {
       const cfg = parseEnv({ NODE_ENV: "development" });
       expect(cfg.port).toBe(4000);
       expect(cfg.auctionDefaultDurationSeconds).toBe(10);
-      expect(cfg.auctionMinBidIncrementKp).toBe(1);
+      expect(cfg.auctionMinBidIncrementKp).toBe(250);
       expect(cfg.platformSyncEnabled).toBe(true);
       expect(cfg.jwtSecret.length).toBeGreaterThanOrEqual(32);
     });

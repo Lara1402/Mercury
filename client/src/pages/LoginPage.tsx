@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import type { AuthUser } from "../lib/types";
 import { Button } from "../components/ui/Button";
 
 export function LoginPage() {
-  const { refreshMe } = useAuth();
+  const { refreshMe, logout } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,12 +18,17 @@ export function LoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      await api("/api/auth/login", {
+      const res = await api<{ user: AuthUser }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      if (res.user.role === "PARTICIPANT") {
+        await logout();
+        setError("Participant portal is disabled. Participants are managed by the Admin.");
+        return;
+      }
       await refreshMe();
-      navigate("/dashboard");
+      navigate(res.user.role === "ADMIN" ? "/admin" : "/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
     } finally {
@@ -54,7 +60,7 @@ export function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@kaizen.local"
+              placeholder="you@example.com"
               className="mt-1 h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm focus:border-[var(--color-near-black)] focus:outline-none"
             />
           </div>
@@ -75,13 +81,6 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <div className="mt-4 border-t border-[var(--border-hairline)] pt-4 text-center text-xs text-[var(--text-muted)]">
-          Participant?{" "}
-          <Link to="/register" className="font-medium text-[var(--text-primary)] underline">
-            Register profile
-          </Link>
-        </div>
-
         {import.meta.env.DEV && (
           <div className="mt-4 border-t border-[var(--border-hairline)] pt-4">
             <div className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -89,10 +88,10 @@ export function LoginPage() {
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               {[
-                { label: "Admin", email: "admin@kaizen.local", pass: "ChangeMeAdmin123!" },
+                { label: "Admin", email: "aaravpathak9984@gmail.com", pass: "Aaravpathak321/" },
                 { label: "Owner #1", email: "owner1@kaizen.local", pass: "OwnerPass123!" },
                 { label: "Owner #2", email: "owner2@kaizen.local", pass: "OwnerPass123!" },
-                { label: "Player #1", email: "player1@kaizen.local", pass: "PlayerPass123!" },
+                { label: "Owner #3", email: "owner3@kaizen.local", pass: "OwnerPass123!" },
               ].map((acc) => (
                 <Button
                   key={acc.label}

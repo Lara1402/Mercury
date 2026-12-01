@@ -1,4 +1,7 @@
-export type UserRole = "ADMIN" | "OWNER" | "PARTICIPANT";
+import type { PlayerCategory } from "./auctionRules";
+
+export type UserRole = "ADMIN" | "OWNER" | "TEAM_MANAGEMENT" | "PARTICIPANT";
+export type { PlayerCategory };
 export type ParticipantAuctionStatus = "AVAILABLE" | "LIVE" | "SOLD" | "UNSOLD" | "WITHDRAWN" | "HIDDEN";
 export type AuctionStatus = "CREATED" | "SCHEDULED" | "LIVE" | "PAUSED" | "COMPLETED" | "CANCELLED";
 export type EventPhase =
@@ -50,6 +53,9 @@ export interface ParticipantItem {
   codechefHandle: string;
   leetcodeHandle: string;
   githubUsername: string;
+  year?: number | null;
+  category?: PlayerCategory;
+  basePrice?: number;
   profileVerified: boolean;
   auctionStatus: ParticipantAuctionStatus;
   ownerId?: { id: string; name: string; ownerNumber?: number | null } | null;
@@ -116,6 +122,9 @@ export interface AuctionItem {
     codechefHandle: string;
     leetcodeHandle: string;
     githubUsername: string;
+    year?: number | null;
+    category?: PlayerCategory;
+    basePrice?: number;
     profileVerified: boolean;
     auctionStatus: ParticipantAuctionStatus;
   };

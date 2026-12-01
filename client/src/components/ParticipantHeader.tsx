@@ -1,5 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
 import type { ParticipantItem } from "../lib/types";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { Badge } from "./ui/Badge";
 
 export function ParticipantHeader({ participant }: { participant: ParticipantItem }) {
@@ -29,8 +30,15 @@ export function ParticipantHeader({ participant }: { participant: ParticipantIte
               </Badge>
             )}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <span className="font-mono">{participant.participantId}</span>
+            {participant.category && (
+              <Badge tone="solid">{CATEGORY_LABELS[participant.category]}</Badge>
+            )}
+            {participant.year && <Badge>{formatYearLabel(participant.year)}</Badge>}
+            {typeof participant.basePrice === "number" && (
+              <Badge>Base: {participant.basePrice.toLocaleString()} KP</Badge>
+            )}
             {participant.ownerId && (
               <span>
                 Owner: <strong className="font-medium text-[var(--text-primary)]">{participant.ownerId.name}</strong>

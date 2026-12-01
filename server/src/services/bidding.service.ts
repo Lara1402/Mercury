@@ -2,6 +2,7 @@ import { query, withTransaction } from "../config/db.js";
 import { AppError, ERROR_CODES } from "../utils/errors.js";
 import { addSeconds, getAuthoritativeServerTime } from "../utils/time.js";
 import { isValidIdempotencyKey } from "../utils/idempotency.js";
+import { getRequiredBidIncrement, validateTeamCompositionOnBid } from "../utils/auctionRules.js";
 import { getEventSettings } from "./settingsService.js";
 import { reserveBidEscrow } from "./wallet.service.js";
 import { emitAuctionEvent, emitToAuctionRoom } from "../socket.js";
@@ -130,8 +131,8 @@ export async function placeBid(input: PlaceBidInput): Promise<PlaceBidResult> {
     }
 
     // 4. Validate current LIVE player eligibility
-    const partRes = await tx.query<{ auction_status: string; profile_verified: boolean }>(
-      "SELECT auction_status, profile_verified FROM participant_profiles WHERE id = $1",
+    const partRes = await tx.query<{ auction_status: string; profile_verified: boolean; year: number | null }>(
+      "SELECT auction_status, profile_verified, year FROM participant_profiles WHERE id = $1",
       [auction.participant_id]
     );
     const participant = partRes.rows[0];
@@ -169,6 +170,31 @@ export async function placeBid(input: PlaceBidInput): Promise<PlaceBidResult> {
         ERROR_CODES.PLAYER_NOT_ELIGIBLE
       );
     }
+
+    const [{ rows: acquiredYearRows }, { rows: leadYearRows }] = await Promise.all([
+      tx.query<{ year: number | null }>(
+        "SELECT year FROM participant_profiles WHERE owner_id = $1 AND auction_status = 'SOLD'",
+        [teamId]
+      ),
+      tx.query<{ year: number | null }>(
+        `SELECT p.year
+         FROM auctions a
+         JOIN participant_profiles p ON p.id = a.participant_id
+         WHERE a.status IN ('LIVE', 'PAUSED') AND a.current_bidder_id = $1 AND a.id <> $2`,
+        [teamId, auction.id]
+      ),
+    ]);
+    const compositionError = validateTeamCompositionOnBid({
+      maxRosterSize: settings.maxParticipantsPerOwner,
+      acquiredCount: bidderWallet.acquired_count,
+      acquiredYears: acquiredYearRows.map((r) => r.year),
+      activeLeadYears: leadYearRows.map((r) => r.year),
+      incomingYear: participant.year,
+    });
+    if (compositionError) {
+      throw new AppError(compositionError, 400, ERROR_CODES.PLAYER_NOT_ELIGIBLE);
+    }
+
     if (bidderWallet.balance - bidderWallet.reserved_balance < reserveDelta) {
       throw new AppError(
         "Insufficient available Kaizen Points",
@@ -177,11 +203,15 @@ export async function placeBid(input: PlaceBidInput): Promise<PlaceBidResult> {
       );
     }
 
-    // 7. Validate minimum increment, custom-amount, and max-bid rules
+    // 7. Validate minimum increment (+250 below 5,000 KP, +500 at 5,000+ KP), custom-amount, and max-bid rules
+    const requiredIncrement = getRequiredBidIncrement(
+      auction.current_bid,
+      auction.minimum_increment
+    );
     const minRequired =
       auction.current_bidder_id === null
         ? auction.starting_bid
-        : auction.current_bid + auction.minimum_increment;
+        : auction.current_bid + requiredIncrement;
 
     if (amountKp < minRequired) {
       throw new AppError(`Bid must be at least ${minRequired} KP`, 400, ERROR_CODES.BID_TOO_LOW);

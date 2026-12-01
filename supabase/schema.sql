@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS participant_profiles (
   enrollment_number TEXT NOT NULL DEFAULT '',
   branch TEXT NOT NULL DEFAULT '',
   year INT,
+  category TEXT NOT NULL DEFAULT 'RISING_STAR' CHECK (category IN ('MARQUEE', 'ELITE', 'CHALLENGER', 'RISING_STAR')),
+  base_price INT NOT NULL DEFAULT 1000 CHECK (base_price >= 0),
   is_eligible BOOLEAN NOT NULL DEFAULT TRUE,
   profile_verified BOOLEAN NOT NULL DEFAULT FALSE,
   auction_status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (auction_status IN ('AVAILABLE', 'LIVE', 'SOLD', 'UNSOLD', 'WITHDRAWN')),
@@ -43,6 +45,8 @@ CREATE TABLE IF NOT EXISTS participant_profiles (
 ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS enrollment_number TEXT NOT NULL DEFAULT '';
 ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS branch TEXT NOT NULL DEFAULT '';
 ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS year INT;
+ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'RISING_STAR';
+ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS base_price INT NOT NULL DEFAULT 1000;
 ALTER TABLE participant_profiles ADD COLUMN IF NOT EXISTS is_eligible BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE INDEX IF NOT EXISTS idx_participants_status ON participant_profiles(auction_status);
@@ -163,11 +167,11 @@ CREATE TABLE IF NOT EXISTS event_settings (
   event_name TEXT NOT NULL DEFAULT 'KAIZEN Competitive Intelligence & Auction Arena',
   event_status TEXT NOT NULL DEFAULT 'REGISTRATION' CHECK (event_status IN ('REGISTRATION', 'PROFILE_VERIFICATION', 'AUCTION_PREPARATION', 'LIVE_AUCTION', 'COMPLETED')),
   auction_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  initial_owner_kp INT NOT NULL DEFAULT 25000,
-  default_starting_bid INT NOT NULL DEFAULT 500,
-  minimum_increment INT NOT NULL DEFAULT 100,
+  initial_owner_kp INT NOT NULL DEFAULT 20000,
+  default_starting_bid INT NOT NULL DEFAULT 1000,
+  minimum_increment INT NOT NULL DEFAULT 250,
   auction_duration_seconds INT NOT NULL DEFAULT 10 CHECK (auction_duration_seconds >= 5),
-  max_participants_per_owner INT NOT NULL DEFAULT 10,
+  max_participants_per_owner INT NOT NULL DEFAULT 5,
   allow_simultaneous_auctions BOOLEAN NOT NULL DEFAULT FALSE,
   reveal_owner_to_participant BOOLEAN NOT NULL DEFAULT TRUE,
   reveal_auction_status_to_participant BOOLEAN NOT NULL DEFAULT TRUE,

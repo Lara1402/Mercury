@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import bcrypt from "bcryptjs";
 import { Pool, type QueryResultRow } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { env } from "./env.js";
@@ -131,4 +132,32 @@ export async function disconnectDB(): Promise<void> {
     await pglite.close();
     pglite = null;
   }
+}
+
+/**
+ * Ensures the configured bootstrap admin account exists with ADMIN role and current credentials.
+ */
+export async function ensureBootstrapAdmin(): Promise<void> {
+  const email = env.adminEmail.trim().toLowerCase();
+  const passwordHash = await bcrypt.hash(env.adminPassword, 10);
+  const { rows } = await query<{ id: string }>(
+    "SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1",
+    [email]
+  );
+
+  if (rows[0]) {
+    await query(
+      `UPDATE users
+       SET name = $1, email = $2, password_hash = $3, role = 'ADMIN', owner_number = NULL, is_active = TRUE, updated_at = NOW()
+       WHERE id = $4`,
+      [env.adminName, email, passwordHash, rows[0].id]
+    );
+    return;
+  }
+
+  await query(
+    `INSERT INTO users (name, email, password_hash, role, is_active)
+     VALUES ($1, $2, $3, 'ADMIN', TRUE)`,
+    [env.adminName, email, passwordHash]
+  );
 }

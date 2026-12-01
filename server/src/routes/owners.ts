@@ -67,6 +67,7 @@ router.get("/", requireAuth, async (_req, res, next) => {
 
 router.get("/:id/team", requireAuth, async (req, res, next) => {
   try {
+    const settings = await getEventSettings();
     const ownerRes = await query<{ id: string; name: string; email: string; owner_number: number }>(
       "SELECT id, name, email, owner_number FROM users WHERE id = $1 AND role = 'OWNER'",
       [req.params.id]
@@ -85,8 +86,11 @@ router.get("/:id/team", requireAuth, async (req, res, next) => {
       acquired_price: number;
       codeforces_handle: string;
       leetcode_handle: string;
+      year: number | null;
+      category: string;
+      base_price: number;
     }>(
-      "SELECT id, participant_id, display_name, avatar, acquired_price, codeforces_handle, leetcode_handle FROM participant_profiles WHERE owner_id = $1 AND auction_status = 'SOLD'",
+      "SELECT id, participant_id, display_name, avatar, acquired_price, codeforces_handle, leetcode_handle, year, category, base_price FROM participant_profiles WHERE owner_id = $1 AND auction_status = 'SOLD'",
       [owner.id]
     );
 
@@ -130,6 +134,9 @@ router.get("/:id/team", requireAuth, async (req, res, next) => {
         acquiredPrice: m.acquired_price,
         codeforcesHandle: m.codeforces_handle,
         leetcodeHandle: m.leetcode_handle,
+        year: m.year ?? null,
+        category: m.category ?? "RISING_STAR",
+        basePrice: m.base_price ?? 1000,
         statsSummary: {
           codeforcesRating: cf?.current_rating ?? null,
           leetcodeRating: lc?.current_rating ?? null,
@@ -138,6 +145,9 @@ router.get("/:id/team", requireAuth, async (req, res, next) => {
         },
       };
     });
+
+    const firstYearCount = members.filter((m) => m.year === 1).length;
+    const secondYearCount = members.filter((m) => m.year === 2).length;
 
     res.json({
       owner: {
@@ -162,6 +172,19 @@ router.get("/:id/team", requireAuth, async (req, res, next) => {
         totalAcquisitionCost: Number(wallet?.total_spent ?? 0),
         averageCodeforcesRating: cfCount > 0 ? Math.round(cfSum / cfCount) : null,
         totalSolvedAcrossPlatforms: totalSolvedAcrossTeam,
+        composition: {
+          minSquadSize: 4,
+          maxSquadSize: settings.maxParticipantsPerOwner,
+          firstYearCount,
+          secondYearCount,
+          requiredFirstYear: 2,
+          requiredSecondYear: 1,
+          isCompositionValid:
+            roster.length >= 4 &&
+            roster.length <= settings.maxParticipantsPerOwner &&
+            firstYearCount >= 2 &&
+            secondYearCount >= 1,
+        },
       },
     });
   } catch (err) {

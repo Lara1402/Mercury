@@ -7,7 +7,6 @@ import {
   Shield,
   Wallet,
   Activity,
-  UserCircle,
   Settings,
   LogOut,
   Menu,
@@ -23,13 +22,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems = [
-    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "OWNER", "PARTICIPANT"] },
-    { to: "/players", label: "Players", icon: Users, roles: ["ADMIN", "OWNER", "PARTICIPANT"] },
-    { to: "/auction", label: "Auction", icon: Gavel, roles: ["ADMIN", "OWNER", "PARTICIPANT"] },
-    { to: "/team", label: "My Team", icon: Shield, roles: ["OWNER"] },
-    { to: "/wallet", label: "Wallet", icon: Wallet, roles: ["OWNER"] },
-    { to: "/activity", label: "Activity", icon: Activity, roles: ["ADMIN", "OWNER", "PARTICIPANT"] },
-    { to: "/profile", label: "Profile", icon: UserCircle, roles: ["PARTICIPANT"] },
+    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "OWNER", "TEAM_MANAGEMENT"] },
+    { to: "/players", label: "Players", icon: Users, roles: ["ADMIN", "OWNER", "TEAM_MANAGEMENT"] },
+    { to: "/auction", label: "Auction", icon: Gavel, roles: ["ADMIN", "OWNER", "TEAM_MANAGEMENT"] },
+    { to: "/team", label: "My Team", icon: Shield, roles: ["OWNER", "TEAM_MANAGEMENT"] },
+    { to: "/wallet", label: "Wallet", icon: Wallet, roles: ["OWNER", "TEAM_MANAGEMENT"] },
+    { to: "/activity", label: "Activity", icon: Activity, roles: ["ADMIN", "OWNER", "TEAM_MANAGEMENT"] },
     { to: "/admin", label: "Admin", icon: Settings, roles: ["ADMIN"] },
   ].filter((item) => user && item.roles.includes(user.role));
 

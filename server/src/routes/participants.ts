@@ -38,6 +38,9 @@ interface ProfileRow {
   codechef_handle: string;
   leetcode_handle: string;
   github_username: string;
+  year: number | null;
+  category: string;
+  base_price: number;
   profile_verified: boolean;
   auction_status: string;
   owner_id: string | null;
@@ -59,6 +62,9 @@ function mapProfile(p: ProfileRow) {
     codechefHandle: p.codechef_handle,
     leetcodeHandle: p.leetcode_handle,
     githubUsername: p.github_username,
+    year: p.year ?? null,
+    category: p.category ?? "RISING_STAR",
+    basePrice: p.base_price ?? 1000,
     profileVerified: p.profile_verified,
     auctionStatus: p.auction_status,
     ownerId: p.owner_id
@@ -74,6 +80,8 @@ router.get("/", requireAuth, async (req, res, next) => {
     const {
       search = "",
       status = "",
+      category = "",
+      year = "",
       minCfRating = "",
       minLcRating = "",
       minSolved = "",
@@ -87,6 +95,14 @@ router.get("/", requireAuth, async (req, res, next) => {
     if (status && ["AVAILABLE", "LIVE", "SOLD", "UNSOLD", "WITHDRAWN"].includes(status)) {
       params.push(status);
       conditions.push(`p.auction_status = $${params.length}`);
+    }
+    if (category && ["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"].includes(category)) {
+      params.push(category);
+      conditions.push(`p.category = $${params.length}`);
+    }
+    if (year && ["1", "2", "3", "4"].includes(year)) {
+      params.push(Number(year));
+      conditions.push(`p.year = $${params.length}`);
     }
     if (search.trim()) {
       params.push(`%${search.trim()}%`);

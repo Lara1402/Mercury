@@ -12,6 +12,7 @@ import {
 } from "../middleware/auth.js";
 import { validateBody } from "../middleware/validate.js";
 import { AppError, ERROR_CODES } from "../utils/errors.js";
+import { getBasePriceForCategory } from "../utils/auctionRules.js";
 import { adjustWalletBalance, createInitialWallet, reconcileWallets } from "../services/walletService.js";
 import { closeAuction, type AuctionRow } from "../services/auctionEngine.js";
 import { emitAuctionEvent } from "../socket.js";
@@ -158,6 +159,8 @@ const createParticipantSchema = z.object({
   codechefHandle: z.string().trim().max(60).optional().default(""),
   leetcodeHandle: z.string().trim().max(60).optional().default(""),
   githubUsername: z.string().trim().max(60).optional().default(""),
+  year: z.number().int().min(1).max(4).optional().nullable(),
+  category: z.enum(["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"]).optional().default("RISING_STAR"),
   profileVerified: z.boolean().optional().default(true),
 });
 
@@ -169,6 +172,7 @@ router.post(
     try {
       const body = req.body as z.infer<typeof createParticipantSchema>;
       const passwordHash = await bcrypt.hash(body.password, 10);
+      const basePrice = getBasePriceForCategory(body.category);
 
       const created = await withTransaction(async (tx) => {
         const userRes = await tx.query<{ id: string }>(
@@ -183,8 +187,8 @@ router.post(
 
         const profRes = await tx.query(
           `INSERT INTO participant_profiles (
-             user_id, participant_id, display_name, codeforces_handle, codechef_handle, leetcode_handle, github_username, profile_verified
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+             user_id, participant_id, display_name, codeforces_handle, codechef_handle, leetcode_handle, github_username, year, category, base_price, profile_verified
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
           [
             userRes.rows[0].id,
             participantId,
@@ -193,6 +197,9 @@ router.post(
             body.codechefHandle,
             body.leetcodeHandle,
             body.githubUsername,
+            body.year ?? null,
+            body.category,
+            basePrice,
             body.profileVerified,
           ]
         );
@@ -264,8 +271,13 @@ router.post("/auction/create", requireAdmin, validateBody(createAuctionSchema), 
   try {
     const body = req.body as z.infer<typeof createAuctionSchema>;
     const settings = await getEventSettings();
-    const { rows: pRows } = await query<{ id: string; participant_id: string; auction_status: string }>(
-      "SELECT id, participant_id, auction_status FROM participant_profiles WHERE id = $1",
+    const { rows: pRows } = await query<{
+      id: string;
+      participant_id: string;
+      auction_status: string;
+      base_price: number | null;
+    }>(
+      "SELECT id, participant_id, auction_status, base_price FROM participant_profiles WHERE id = $1",
       [body.participantId]
     );
     const participant = pRows[0];
@@ -288,7 +300,7 @@ router.post("/auction/create", requireAdmin, validateBody(createAuctionSchema), 
        VALUES ($1, 'SCHEDULED', $2, 0, $3, $4, $5) RETURNING *`,
       [
         participant.id,
-        body.startingBid ?? settings.defaultStartingBid,
+        body.startingBid ?? participant.base_price ?? settings.defaultStartingBid,
         body.minimumIncrement ?? settings.minimumIncrement,
         body.durationSeconds ?? settings.auctionDurationSeconds,
         body.queueOrder ?? Number(countRes.rows[0]?.count ?? 0) + 1,

@@ -2,6 +2,12 @@ import bcrypt from "bcryptjs";
 import { connectDB, disconnectDB, query } from "../config/db.js";
 import { env } from "../config/env.js";
 import { createInitialWallet } from "../services/walletService.js";
+import {
+  DEFAULT_INITIAL_OWNER_KP,
+  TEAM_MAX_SQUAD_SIZE,
+  deriveCategoryFromRating,
+  getBasePriceForCategory,
+} from "../utils/auctionRules.js";
 
 // Curated base participants + deterministic simulated contestants for 80-player auction event
 const ORIGINAL_10 = [
@@ -100,9 +106,14 @@ async function seed() {
   }
 
   await query(
-    `INSERT INTO event_settings (key, event_name, event_status, auction_enabled, initial_owner_kp, default_starting_bid, minimum_increment, auction_duration_seconds)
-     VALUES ('singleton', 'KAIZEN Competitive Intelligence & Auction Arena', 'LIVE_AUCTION', TRUE, 25000, 500, $1, $2)`,
-    [env.auctionMinBidIncrementKp, env.auctionDefaultDurationSeconds]
+    `INSERT INTO event_settings (key, event_name, event_status, auction_enabled, initial_owner_kp, default_starting_bid, minimum_increment, auction_duration_seconds, max_participants_per_owner)
+     VALUES ('singleton', 'KAIZEN Competitive Intelligence & Auction Arena', 'LIVE_AUCTION', TRUE, $1, 1000, $2, $3, $4)`,
+    [
+      DEFAULT_INITIAL_OWNER_KP,
+      env.auctionMinBidIncrementKp,
+      env.auctionDefaultDurationSeconds,
+      TEAM_MAX_SQUAD_SIZE,
+    ]
   );
 
   const adminHash = await bcrypt.hash(env.adminPassword, 10);
@@ -133,7 +144,7 @@ async function seed() {
        VALUES ($1, $2, $3, 'OWNER', $4, TRUE) RETURNING id`,
       [ownerNames[i], `owner${i + 1}@kaizen.local`, ownerHash, i + 1]
     );
-    await createInitialWallet(oRows[0].id, 25000, adminId);
+    await createInitialWallet(oRows[0].id, DEFAULT_INITIAL_OWNER_KP, adminId);
   }
 
   const playerHash = await bcrypt.hash("PlayerPass123!", 10);
@@ -145,10 +156,14 @@ async function seed() {
       [p.name, `player${i + 1}@kaizen.local`, playerHash]
     );
 
+    const year = (i % 4) + 1;
+    const category = deriveCategoryFromRating(p.cfRating);
+    const basePrice = getBasePriceForCategory(category);
+
     const { rows: pRows } = await query<{ id: string }>(
       `INSERT INTO participant_profiles (
-         user_id, participant_id, display_name, bio, codeforces_handle, codechef_handle, leetcode_handle, github_username, profile_verified, auction_status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'AVAILABLE') RETURNING id`,
+         user_id, participant_id, display_name, bio, codeforces_handle, codechef_handle, leetcode_handle, github_username, year, category, base_price, profile_verified, auction_status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, 'AVAILABLE') RETURNING id`,
       [
         uRows[0].id,
         `KZ-${String(i + 1).padStart(3, "0")}`,
@@ -158,6 +173,9 @@ async function seed() {
         p.cc,
         p.lc,
         p.gh,
+        year,
+        category,
+        basePrice,
       ]
     );
     const profId = pRows[0].id;
@@ -215,8 +233,8 @@ async function seed() {
 
     await query(
       `INSERT INTO auctions (participant_id, status, starting_bid, current_bid, minimum_increment, duration_seconds, queue_order)
-       VALUES ($1, 'SCHEDULED', 500, 0, $2, $3, $4)`,
-      [profId, env.auctionMinBidIncrementKp, env.auctionDefaultDurationSeconds, i + 1]
+       VALUES ($1, 'SCHEDULED', $2, 0, $3, $4, $5)`,
+      [profId, basePrice, env.auctionMinBidIncrementKp, env.auctionDefaultDurationSeconds, i + 1]
     );
   }
 

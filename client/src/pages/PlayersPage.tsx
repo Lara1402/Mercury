@@ -14,6 +14,8 @@ export function PlayersPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [category, setCategory] = useState("");
+  const [year, setYear] = useState("");
   const [minCfRating, setMinCfRating] = useState("");
   const [minSolved, setMinSolved] = useState("");
   const [sort, setSort] = useState("rating");
@@ -29,6 +31,8 @@ export function PlayersPage() {
       const qs = new URLSearchParams({
         search,
         status,
+        category,
+        year,
         minCfRating,
         minSolved,
         sort,
@@ -43,7 +47,7 @@ export function PlayersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, minCfRating, minSolved, sort, page]);
+  }, [search, status, category, year, minCfRating, minSolved, sort, page]);
 
   useEffect(() => {
     loadPlayers();
@@ -82,6 +86,38 @@ export function PlayersPage() {
             { value: "LIVE", label: "Live" },
             { value: "SOLD", label: "Sold" },
             { value: "UNSOLD", label: "Unsold" },
+          ]}
+        />
+
+        <Dropdown
+          label="Category"
+          value={category}
+          onChange={(v) => {
+            setCategory(v);
+            setPage(1);
+          }}
+          options={[
+            { value: "", label: "All categories" },
+            { value: "MARQUEE", label: "Marquee (4,000 KP)" },
+            { value: "ELITE", label: "Elite (3,000 KP)" },
+            { value: "CHALLENGER", label: "Challenger (2,000 KP)" },
+            { value: "RISING_STAR", label: "Rising Star (1,000 KP)" },
+          ]}
+        />
+
+        <Dropdown
+          label="Year"
+          value={year}
+          onChange={(v) => {
+            setYear(v);
+            setPage(1);
+          }}
+          options={[
+            { value: "", label: "All years" },
+            { value: "1", label: "1st Year" },
+            { value: "2", label: "2nd Year" },
+            { value: "3", label: "3rd Year" },
+            { value: "4", label: "4th Year" },
           ]}
         />
 

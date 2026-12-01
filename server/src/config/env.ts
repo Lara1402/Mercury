@@ -48,12 +48,12 @@ const envSchema = z.object({
 
   // Auction Defaults
   AUCTION_DEFAULT_DURATION_SECONDS: z.coerce.number().int().min(3).max(300).default(10),
-  AUCTION_MIN_BID_INCREMENT_KP: z.coerce.number().int().min(1).default(1),
+  AUCTION_MIN_BID_INCREMENT_KP: z.coerce.number().int().min(1).default(250),
 
   // Admin Bootstrap
   ADMIN_NAME: z.string().default("Kaizen Admin"),
-  ADMIN_EMAIL: z.string().email().default("admin@kaizen.local"),
-  ADMIN_PASSWORD: z.string().default("ChangeMeAdmin123!"),
+  ADMIN_EMAIL: z.string().email().default("aaravpathak9984@gmail.com"),
+  ADMIN_PASSWORD: z.string().default("Aaravpathak321/"),
 
   // Competitive Programming Integrations
   PLATFORM_SYNC_ENABLED: booleanTrueDefault,

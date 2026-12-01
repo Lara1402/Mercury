@@ -5,13 +5,18 @@ import { useAuth } from "../lib/auth";
 import { StatCard } from "../components/ui/StatCard";
 import { Currency } from "../components/ui/Currency";
 import { DataTable } from "../components/ui/DataTable";
+import { Badge } from "../components/ui/Badge";
 import { LoadingState } from "../components/ui/LoadingState";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
+import type { PlayerCategory } from "../lib/types";
 
 interface TeamMember {
   id: string;
   participantId: string;
   displayName: string;
   acquiredPrice: number;
+  year?: number | null;
+  category?: PlayerCategory;
   statsSummary: {
     codeforcesRating: number | null;
     leetcodeRating: number | null;
@@ -26,6 +31,15 @@ interface TeamResponse {
     totalAcquisitionCost: number;
     averageCodeforcesRating: number | null;
     totalSolvedAcrossPlatforms: number;
+    composition?: {
+      minSquadSize: number;
+      maxSquadSize: number;
+      firstYearCount: number;
+      secondYearCount: number;
+      requiredFirstYear: number;
+      requiredSecondYear: number;
+      isCompositionValid: boolean;
+    };
   };
 }
 
@@ -53,7 +67,20 @@ export function MyTeamPage() {
       {data && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="Acquired players" value={data.analytics.memberCount} />
+            <StatCard
+              label="Squad size"
+              value={`${data.analytics.memberCount} / ${data.analytics.composition?.maxSquadSize ?? 5}`}
+              sublabel="Target: 4–5 players (max 5)"
+            />
+            <StatCard
+              label="Mandatory years"
+              value={
+                <Badge tone={data.analytics.composition?.isCompositionValid ? "solid" : "default"}>
+                  {data.analytics.composition?.isCompositionValid ? "Composition met" : "In progress"}
+                </Badge>
+              }
+              sublabel={`1st Yr: ${data.analytics.composition?.firstYearCount ?? 0}/2 min · 2nd Yr: ${data.analytics.composition?.secondYearCount ?? 0}/1 min`}
+            />
             <StatCard
               label="Total acquisition cost"
               value={<Currency amount={data.analytics.totalAcquisitionCost} size="lg" />}
@@ -61,10 +88,7 @@ export function MyTeamPage() {
             <StatCard
               label="Avg Codeforces rating"
               value={data.analytics.averageCodeforcesRating ?? "—"}
-            />
-            <StatCard
-              label="Total solved (reported)"
-              value={data.analytics.totalSolvedAcrossPlatforms}
+              sublabel={`Total solved: ${data.analytics.totalSolvedAcrossPlatforms}`}
             />
           </div>
 
@@ -86,6 +110,16 @@ export function MyTeamPage() {
                   <Link to={`/players/${r.id}`} className="font-medium hover:underline">
                     {r.displayName}
                   </Link>
+                ),
+              },
+              {
+                key: "tier",
+                header: "Category / Year",
+                render: (r) => (
+                  <div className="flex flex-wrap gap-1">
+                    {r.category && <Badge tone="solid">{CATEGORY_LABELS[r.category]}</Badge>}
+                    {r.year && <Badge>{formatYearLabel(r.year)}</Badge>}
+                  </div>
                 ),
               },
               {

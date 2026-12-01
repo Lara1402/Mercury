@@ -85,7 +85,6 @@ export async function createAuctionSession(params: {
   userAgent?: string;
 }) {
   const settings = await getEventSettings();
-  const startingBid = params.startingBidKp ?? settings.defaultStartingBid;
   const minimumIncrement = params.minimumIncrementKp ?? settings.minimumIncrement;
   const durationSeconds = params.durationSeconds ?? env.auctionDefaultDurationSeconds;
 
@@ -94,13 +93,15 @@ export async function createAuctionSession(params: {
       id: string;
       profile_verified: boolean;
       auction_status: string;
-    }>("SELECT id, profile_verified, auction_status FROM participant_profiles WHERE id = $1", [
+      base_price: number | null;
+    }>("SELECT id, profile_verified, auction_status, base_price FROM participant_profiles WHERE id = $1", [
       params.participantId,
     ]);
     const participant = pRes.rows[0];
     if (!participant) {
       throw new AppError("Player not found", 404, ERROR_CODES.PLAYER_NOT_FOUND);
     }
+    const startingBid = params.startingBidKp ?? participant.base_price ?? settings.defaultStartingBid;
     if (!participant.profile_verified) {
       throw new AppError("Player profile is not verified", 400, ERROR_CODES.PLAYER_NOT_ELIGIBLE);
     }

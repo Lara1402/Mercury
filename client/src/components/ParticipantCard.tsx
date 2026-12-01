@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import type { ParticipantItem } from "../lib/types";
+import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Currency } from "./ui/Currency";
@@ -49,6 +50,16 @@ export function ParticipantCard({ participant, canBid = false }: ParticipantCard
           <Badge tone={participant.auctionStatus === "LIVE" ? "solid" : "default"}>
             {participant.auctionStatus}
           </Badge>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {participant.category && (
+            <Badge tone="solid">{CATEGORY_LABELS[participant.category]}</Badge>
+          )}
+          {participant.year && <Badge>{formatYearLabel(participant.year)}</Badge>}
+          {typeof participant.basePrice === "number" && (
+            <Badge>Base: {participant.basePrice.toLocaleString()} KP</Badge>
+          )}
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-hairline)] pt-3 text-xs">
