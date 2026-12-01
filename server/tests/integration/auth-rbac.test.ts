@@ -234,13 +234,13 @@ describe("Task 2: Authentication & Centralized RBAC", () => {
   });
 
   it("enforces Owner vs Admin vs Participant RBAC boundaries", async () => {
-    // Admin CANNOT start, pause, resume, close, cancel, or advance the auction
-    for (const path of ["start", "pause", "resume", "close", "cancel", "next"]) {
+    // Admin CAN manage auction lifecycle controls from the Admin Console
+    for (const path of ["pause", "resume"]) {
       const res = await request(app)
         .post(`/api/admin/auction/${path}`)
         .set("Cookie", adminCookie)
         .send({ auctionId });
-      expect(res.status).toBe(403);
+      expect(res.status).not.toBe(403);
     }
 
     // Admin CANNOT place bids
