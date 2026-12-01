@@ -199,8 +199,15 @@ async function upsertAdminAccount(name: string, email: string, password: string)
 export async function ensureBootstrapAdmin(): Promise<void> {
   await upsertAdminAccount(env.adminName, env.adminEmail, env.adminPassword);
 
-  const secondaryAdminEmail = "aaravpathak9984@gmail.com";
-  if (env.adminEmail.trim().toLowerCase() !== secondaryAdminEmail) {
-    await upsertAdminAccount("Aarav Pathak (Admin)", secondaryAdminEmail, "Aaravpathak321/");
+  const requiredAdmins: Array<{ name: string; email: string; password: string }> = [
+    { name: "Kaizen Admin", email: "admin@gmail.com", password: "admin@123" },
+    { name: "Aarav Pathak (Admin)", email: "aaravpathak9984@gmail.com", password: "Aaravpathak321/" },
+  ];
+
+  const configured = env.adminEmail.trim().toLowerCase();
+  for (const admin of requiredAdmins) {
+    if (configured !== admin.email) {
+      await upsertAdminAccount(admin.name, admin.email, admin.password);
+    }
   }
 }

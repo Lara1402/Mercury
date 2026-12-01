@@ -47,7 +47,7 @@ services:
       - key: AUCTION_DEFAULT_DURATION_SECONDS
         value: "10"
       - key: AUCTION_MIN_BID_INCREMENT_KP
-        value: "1"
+        value: "250"
       - key: DB_POOL_MAX
         value: "10"
       - key: DB_IDLE_TIMEOUT_MS
