@@ -7,7 +7,7 @@ import { getEventSettings, recordAudit } from "../services/settingsService.js";
 import {
   requireAdmin,
   requireAuth,
-  requireOwner,
+  requireRole,
   type AuthenticatedRequest,
 } from "../middleware/auth.js";
 import { validateBody } from "../middleware/validate.js";
@@ -367,7 +367,7 @@ async function activateAuctionInTx(
   return updated.rows[0];
 }
 
-router.post("/auction/start", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.post("/auction/start", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const settings = await getEventSettings();
     const auctionId = req.body?.auctionId as string | undefined;
@@ -396,7 +396,7 @@ router.post("/auction/start", requireOwner, async (req: AuthenticatedRequest, re
   }
 });
 
-router.post("/auction/pause", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.post("/auction/pause", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     const { rows } = auctionId
@@ -436,7 +436,7 @@ router.post("/auction/pause", requireOwner, async (req: AuthenticatedRequest, re
   }
 });
 
-router.post("/auction/resume", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.post("/auction/resume", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     const { rows } = auctionId
@@ -475,7 +475,7 @@ router.post("/auction/resume", requireOwner, async (req: AuthenticatedRequest, r
   }
 });
 
-router.post("/auction/close", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.post("/auction/close", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     const { rows } = auctionId
@@ -490,7 +490,7 @@ router.post("/auction/close", requireOwner, async (req: AuthenticatedRequest, re
   }
 });
 
-router.post("/auction/cancel", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.post("/auction/cancel", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     if (!auctionId) throw new AppError("auctionId is required", 400);
@@ -552,7 +552,82 @@ router.post("/auction/cancel", requireOwner, async (req: AuthenticatedRequest, r
   }
 });
 
-router.post("/auction/next", requireOwner, async (req: AuthenticatedRequest, res, next) => {
+router.delete("/auction/:auctionId", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const auctionId = String(req.params.auctionId ?? "");
+    if (!auctionId) throw new AppError("auctionId is required", 400);
+
+    const deleted = await withTransaction(async (tx) => {
+      const { rows } = await tx.query<AuctionRow>(
+        "SELECT * FROM auctions WHERE id = $1 FOR UPDATE",
+        [auctionId]
+      );
+      const auction = rows[0];
+      if (!auction) throw new AppError("Auction not found", 404);
+
+      if (auction.status === "COMPLETED" && auction.winner_id && auction.final_price && auction.final_price > 0) {
+        const wRes = await tx.query<{ balance: number; reserved_balance: number }>(
+          `UPDATE owner_wallets
+           SET balance = balance + $1,
+               total_spent = GREATEST(0, total_spent - $1),
+               acquired_count = GREATEST(0, acquired_count - 1),
+               updated_at = NOW()
+           WHERE owner_id = $2
+           RETURNING balance, reserved_balance`,
+          [auction.final_price, auction.winner_id]
+        );
+        const w = wRes.rows[0];
+        if (w) {
+          await tx.query(
+            `INSERT INTO wallet_transactions (
+               owner_id, type, amount, previous_balance, new_balance, previous_reserved, new_reserved,
+               participant_id, auction_id, actor_id, reason, status
+             ) VALUES ($1, 'REFUND', $2, $3, $4, $5, $5, $6, $7, $8, 'Auction deleted for re-auction', 'COMPLETED')`,
+            [
+              auction.winner_id,
+              auction.final_price,
+              w.balance - auction.final_price,
+              w.balance,
+              w.reserved_balance,
+              auction.participant_id,
+              auction.id,
+              req.user!.id,
+            ]
+          );
+        }
+      } else if ((auction.status === "LIVE" || auction.status === "PAUSED") && auction.current_bidder_id && auction.current_bid > 0) {
+        await tx.query(
+          `UPDATE owner_wallets
+           SET reserved_balance = GREATEST(0, reserved_balance - $1), updated_at = NOW()
+           WHERE owner_id = $2`,
+          [auction.current_bid, auction.current_bidder_id]
+        );
+      }
+
+      await tx.query(
+        `UPDATE participant_profiles
+         SET auction_status = 'AVAILABLE', owner_id = NULL, acquired_price = 0, updated_at = NOW()
+         WHERE id = $1`,
+        [auction.participant_id]
+      );
+      await tx.query("DELETE FROM bids WHERE auction_id = $1", [auctionId]);
+      await tx.query("DELETE FROM auctions WHERE id = $1", [auctionId]);
+
+      return auction;
+    });
+
+    await recordAudit("AUCTION_DELETED_FOR_REAUCTION", req.user!.id, "Auction", auctionId, {
+      participantId: deleted.participant_id,
+      previousStatus: deleted.status,
+    });
+
+    res.json({ ok: true, participantId: deleted.participant_id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/auction/next", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const settings = await getEventSettings();
     const { rows: active } = await query<{ id: string }>(

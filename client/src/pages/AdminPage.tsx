@@ -303,6 +303,21 @@ export function AdminPage() {
                       </Button>
                     </>
                   )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      try {
+                        await api(`/api/admin/auction/${a.id}`, { method: "DELETE" });
+                        pushToast("Auction deleted — player is AVAILABLE for re-auction", "success");
+                        await loadAll();
+                      } catch (err) {
+                        pushToast(err instanceof ApiError ? err.message : "Failed to delete auction", "error");
+                      }
+                    }}
+                  >
+                    Delete / Re-auction
+                  </Button>
                 </div>
               ),
             },
