@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS auctions (
   minimum_increment INT NOT NULL CHECK (minimum_increment >= 1),
   duration_seconds INT NOT NULL DEFAULT 10 CHECK (duration_seconds >= 5),
   started_at TIMESTAMPTZ,
+  preview_ends_at TIMESTAMPTZ,
   ends_at TIMESTAMPTZ,
   paused_remaining_ms INT,
   winner_id UUID REFERENCES users(id) ON DELETE SET NULL,

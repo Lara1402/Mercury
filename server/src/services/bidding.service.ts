@@ -145,9 +145,17 @@ export async function placeBid(input: PlaceBidInput): Promise<PlaceBidResult> {
       throw new AppError("Player is not eligible for bidding", 400, ERROR_CODES.PLAYER_NOT_ELIGIBLE);
     }
 
-    // 5. Validate deadline using authoritative DB time
+    // 5. Validate preview phase & deadline using authoritative DB time
     const dbNow = await getAuthoritativeServerTime(tx);
-    if (!auction.ends_at || dbNow >= new Date(auction.ends_at)) {
+    const previewEndsAt = (auction as unknown as { preview_ends_at?: string | null }).preview_ends_at;
+    if (previewEndsAt && dbNow < new Date(previewEndsAt)) {
+      throw new AppError(
+        "Preview phase active; bidding opens when preview ends",
+        400,
+        ERROR_CODES.AUCTION_NOT_LIVE
+      );
+    }
+    if (auction.ends_at && dbNow >= new Date(auction.ends_at)) {
       throw new AppError("Bidding deadline has expired", 400, ERROR_CODES.BID_DEADLINE_EXPIRED);
     }
 
