@@ -882,6 +882,78 @@ const RAW_PARTICIPANTS: RawParticipantSeed[] = [
   },
 ];
 
+const MARQUEE_NAMES = new Set([
+  "kushagra goel",
+  "anjali kumari",
+  "prakhar raj",
+  "ayush kumar singh",
+]);
+
+const ELITE_NAMES = new Set([
+  "udit agarwal",
+  "gautam kumar",
+  "samar kumar",
+  "anand yadav",
+  "anshu raj bisoyi",
+  "saroj vishwakarma",
+  "ayush jaiswal",
+  "utkarsh patwa",
+  "vamshi yarragorla",
+  "anushka singh",
+  "syed rayyan",
+  "anuj sonkar",
+  "harsh surana",
+  "tushar bhojwani",
+  "priya patel",
+  "piyush kumar",
+  "anshu yadav",
+  "suhani kumari singh",
+  "lara kumar",
+  "shaurya taliyan",
+  "ayush kumar singh (1st yr)",
+  "bhavyam",
+  "chanakya mishra",
+  "archit sharma",
+  "shwetank",
+]);
+
+const CHALLENGER_NAMES = new Set([
+  "anup gupta",
+  "prince nautiyal",
+  "dhruv kashyap",
+  "sameer dubey",
+  "siddharth sharma",
+  "akshat jain",
+  "harsh keshri",
+  "sudhanshu kumar gupta",
+  "shreyash tripathi",
+  "hardik kumar",
+  "shivansh singh pokhariya",
+  "saksham gusain",
+  "saket anand",
+  "harsh singh",
+  "shreyashi agrawal",
+  "tausif raza",
+  "krishna chaurasiya",
+  "rishav ranjan",
+  "sunny kumar",
+  "aryan chauhan",
+  "amit tiwary",
+  "omkar",
+  "abhijeet singh",
+  "aryan jaggi",
+  "mayank raj",
+]);
+
+function categoryForSeedParticipant(name: string, cpExp: number) {
+  const key = name.trim().toLowerCase();
+  if (MARQUEE_NAMES.has(key)) return "MARQUEE" as const;
+  if (ELITE_NAMES.has(key)) return "ELITE" as const;
+  if (CHALLENGER_NAMES.has(key)) return "CHALLENGER" as const;
+  if (cpExp >= 0) return "RISING_STAR" as const;
+  return categoryFromCpExp(cpExp);
+}
+
 async function seedParticipants() {
   await connectDB();
 
@@ -900,7 +972,7 @@ async function seedParticipants() {
       const p = RAW_PARTICIPANTS[idx];
       const email = p.email.trim().toLowerCase();
       const participantCode = `KZ-${String(idx + 1).padStart(3, "0")}`;
-      const category = categoryFromCpExp(p.cpExp);
+      const category = categoryForSeedParticipant(p.name, p.cpExp);
       const basePrice = getBasePriceForCategory(category);
       const yearLabel = p.year === 1 ? "1st Year" : "2nd Year";
       const bioParts = [yearLabel];
