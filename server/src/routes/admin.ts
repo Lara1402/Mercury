@@ -229,6 +229,7 @@ const createParticipantSchema = z.object({
   year: z.number().int().min(1).max(4).optional().nullable(),
   category: z.enum(["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"]).optional().default("RISING_STAR"),
   basePrice: z.number().int().min(0).optional(),
+  bio: z.string().trim().max(500).optional().default(""),
   profileVerified: z.boolean().optional().default(true),
 });
 
@@ -261,14 +262,15 @@ router.post(
 
         const profRes = await tx.query(
           `INSERT INTO participant_profiles (
-             user_id, participant_id, display_name,
+             user_id, participant_id, display_name, bio,
              codeforces_handle, codechef_handle, leetcode_handle, hackerrank_handle, gfg_handle, github_username,
              year, category, base_price, profile_verified
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
           [
             userRes.rows[0].id,
             participantId,
             body.name,
+            body.bio,
             cfHandle,
             ccHandle,
             lcHandle,
@@ -296,6 +298,7 @@ router.post(
 
 const updateParticipantSchema = z.object({
   displayName: z.string().trim().min(2).max(100).optional(),
+  bio: z.string().trim().max(500).optional(),
   codeforcesHandle: z.string().trim().max(200).optional(),
   codechefHandle: z.string().trim().max(200).optional(),
   leetcodeHandle: z.string().trim().max(200).optional(),
@@ -323,6 +326,7 @@ router.patch(
           user_id: string;
           participant_id: string;
           display_name: string;
+          bio: string;
           codeforces_handle: string;
           codechef_handle: string;
           leetcode_handle: string;
@@ -345,6 +349,7 @@ router.patch(
             ? getBasePriceForCategory(body.category)
             : existing.base_price;
         const nextName = body.displayName ?? existing.display_name;
+        const nextBio = body.bio !== undefined ? body.bio : existing.bio;
         const nextYear = body.year !== undefined ? body.year : existing.year;
         const nextVerified = body.profileVerified ?? existing.profile_verified;
         const nextCf =
@@ -375,21 +380,23 @@ router.patch(
         const { rows: profRows } = await tx.query(
           `UPDATE participant_profiles
            SET display_name = $1,
-               codeforces_handle = $2,
-               codechef_handle = $3,
-               leetcode_handle = $4,
-               hackerrank_handle = $5,
-               gfg_handle = $6,
-               github_username = $7,
-               year = $8,
-               category = $9,
-               base_price = $10,
-               profile_verified = $11,
+               bio = $2,
+               codeforces_handle = $3,
+               codechef_handle = $4,
+               leetcode_handle = $5,
+               hackerrank_handle = $6,
+               gfg_handle = $7,
+               github_username = $8,
+               year = $9,
+               category = $10,
+               base_price = $11,
+               profile_verified = $12,
                updated_at = NOW()
-           WHERE id = $12
+           WHERE id = $13
            RETURNING *`,
           [
             nextName,
+            nextBio,
             nextCf,
             nextCc,
             nextLc,
