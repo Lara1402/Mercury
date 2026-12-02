@@ -234,6 +234,23 @@ export function AdminPage() {
     );
   }
 
+  const queuedAuctionByParticipantId = new Map<string, AuctionItem>();
+  for (const a of auctions) {
+    if (a.status === "SCHEDULED" || a.status === "CREATED") {
+      queuedAuctionByParticipantId.set(a.participant.id, a);
+    }
+  }
+
+  const deleteAuction = async (auctionId: string, successMsg: string) => {
+    try {
+      await api(`/api/admin/auction/${auctionId}`, { method: "DELETE" });
+      pushToast(successMsg, "success");
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to update auction queue", "error");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -314,17 +331,16 @@ export function AdminPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={async () => {
-                      try {
-                        await api(`/api/admin/auction/${a.id}`, { method: "DELETE" });
-                        pushToast("Auction deleted — player is AVAILABLE for re-auction", "success");
-                        await loadAll();
-                      } catch (err) {
-                        pushToast(err instanceof ApiError ? err.message : "Failed to delete auction", "error");
-                      }
-                    }}
+                    onClick={() =>
+                      void deleteAuction(
+                        a.id,
+                        a.status === "SCHEDULED" || a.status === "CREATED"
+                          ? "Removed from auction queue"
+                          : "Auction deleted — player is AVAILABLE for re-auction"
+                      )
+                    }
                   >
-                    Delete / Re-auction
+                    {a.status === "SCHEDULED" || a.status === "CREATED" ? "Unqueue" : "Delete / Re-auction"}
                   </Button>
                 </div>
               ),
@@ -399,6 +415,7 @@ export function AdminPage() {
               options={[
                 { value: "", label: "All statuses" },
                 { value: "AVAILABLE", label: "Available" },
+                { value: "QUEUED", label: "Queued" },
                 { value: "LIVE", label: "Live" },
                 { value: "SOLD", label: "Sold" },
                 { value: "UNSOLD", label: "Unsold" },
@@ -430,7 +447,17 @@ export function AdminPage() {
 
           <DataTable
             rows={participants.filter((p) => {
-              if (participantStatus && p.auctionStatus !== participantStatus) return false;
+              const isQueued = queuedAuctionByParticipantId.has(p.id);
+              if (participantStatus === "QUEUED" && !isQueued) return false;
+              if (participantStatus === "AVAILABLE" && (p.auctionStatus !== "AVAILABLE" || isQueued)) return false;
+              if (
+                participantStatus &&
+                participantStatus !== "QUEUED" &&
+                participantStatus !== "AVAILABLE" &&
+                p.auctionStatus !== participantStatus
+              ) {
+                return false;
+              }
               if (participantCategory && p.category !== participantCategory) return false;
               if (participantYear && String(p.year ?? "") !== participantYear) return false;
               if (participantSearch.trim()) {
@@ -467,24 +494,43 @@ export function AdminPage() {
                 ),
               },
               { key: "verified", header: "Verified", render: (p) => <Badge>{p.profileVerified ? "Verified" : "Pending"}</Badge> },
-              { key: "status", header: "Status", render: (p) => <Badge>{p.auctionStatus}</Badge> },
+              {
+                key: "status",
+                header: "Status",
+                render: (p) => {
+                  const isQueued = queuedAuctionByParticipantId.has(p.id);
+                  return <Badge tone={isQueued ? "solid" : "default"}>{isQueued ? "QUEUED" : p.auctionStatus}</Badge>;
+                },
+              },
               {
                 key: "actions",
                 header: "Actions",
                 align: "right",
-                render: (p) => (
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => actionCall(`/api/admin/participants/${p.id}/verify`, { verified: !p.profileVerified }, "Verification updated")}>
-                      {p.profileVerified ? "Unverify" : "Verify"}
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => actionCall(`/api/participants/${p.id}/sync`, {}, "Platform stats synced")}>
-                      Sync
-                    </Button>
-                    {p.auctionStatus === "AVAILABLE" && (
-                      <Button size="sm" onClick={() => actionCall("/api/admin/auction/create", { participantId: p.id }, "Added to auction queue")}>
-                        Queue
+                render: (p) => {
+                  const queuedAuction = queuedAuctionByParticipantId.get(p.id);
+                  return (
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => actionCall(`/api/admin/participants/${p.id}/verify`, { verified: !p.profileVerified }, "Verification updated")}>
+                        {p.profileVerified ? "Unverify" : "Verify"}
                       </Button>
-                    )}
+                      <Button size="sm" variant="secondary" onClick={() => actionCall(`/api/participants/${p.id}/sync`, {}, "Platform stats synced")}>
+                        Sync
+                      </Button>
+                      {p.auctionStatus === "AVAILABLE" && (
+                        queuedAuction ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void deleteAuction(queuedAuction.id, "Removed from auction queue")}
+                          >
+                            Unqueue
+                          </Button>
+                        ) : (
+                          <Button size="sm" onClick={() => actionCall("/api/admin/auction/create", { participantId: p.id }, "Added to auction queue")}>
+                            Queue
+                          </Button>
+                        )
+                      )}
                     {(p.auctionStatus === "SOLD" || p.auctionStatus === "UNSOLD") && (
                       <Button
                         size="sm"
@@ -501,8 +547,9 @@ export function AdminPage() {
                         Rebid
                       </Button>
                     )}
-                  </div>
-                ),
+                    </div>
+                  );
+                },
               },
             ]}
           />
