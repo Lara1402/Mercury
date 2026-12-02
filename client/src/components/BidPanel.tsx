@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { AuctionItem, OwnerWalletData } from "../lib/types";
 import { getRequiredBidIncrement } from "../lib/auctionRules";
 import { api, ApiError } from "../lib/api";
@@ -20,14 +20,7 @@ export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
       ? auction.startingBid
       : auction.currentBid + requiredIncrement;
 
-  const [amount, setAmount] = useState<string>(String(minNext));
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setAmount(String(minNext));
-  }, [minNext]);
-
-  const numericAmount = Number(amount) || 0;
   const inPreview =
     auction.status === "LIVE" &&
     !auction.endsAt &&
@@ -85,43 +78,23 @@ export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
         <span>+250 KP (&lt;5,000) · +500 KP (5,000+)</span>
       </div>
 
-      <div className="mt-4 flex gap-2">
-        {[0, requiredIncrement, requiredIncrement * 3].map((step) => {
-          const val = minNext + step;
-          return (
-            <Button
-              key={step}
-              variant="secondary"
-              size="sm"
-              className="flex-1 font-mono tabular-nums"
-              disabled={!isLive || submitting}
-              onClick={() => submitBid(val)}
-            >
-              +{step === 0 ? "Min" : step}
-            </Button>
-          );
-        })}
-      </div>
-
       <form
-        className="mt-3 flex gap-2"
+        className="mt-4 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          submitBid(numericAmount);
+          submitBid(minNext);
         }}
       >
         <input
           type="number"
-          min={minNext}
-          step={1}
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          value={minNext}
+          readOnly
           disabled={!isLive || submitting}
           aria-label="Bid amount in KP"
-          className="h-10 flex-1 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-mono text-sm tabular-nums focus:border-[var(--color-near-black)] focus:outline-none"
+          className="h-10 flex-1 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface-secondary)] px-3 font-mono text-sm tabular-nums focus:border-[var(--color-near-black)] focus:outline-none"
         />
         <Button type="submit" size="lg" disabled={!isLive || submitting}>
-          {submitting ? "Bidding..." : "Place bid"}
+          {submitting ? "Bidding..." : `Bid ${minNext.toLocaleString()} KP`}
         </Button>
       </form>
     </div>

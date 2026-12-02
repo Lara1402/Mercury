@@ -349,11 +349,18 @@ export async function placeBid(input: PlaceBidInput): Promise<PlaceBidResult> {
       extended: false,
       bid: {
         id: txResult.bid.id,
+        auctionId: txResult.auction.id,
         bidSequence: txResult.bidSequence,
         amount: txResult.bid.amount,
+        status: txResult.bid.status,
         ownerId: teamId,
         ownerName: teamName,
         ownerNumber: teamNumber,
+        owner: {
+          id: teamId,
+          name: teamName,
+          ownerNumber: teamNumber,
+        },
         timestamp: txResult.bid.timestamp,
       },
     });
