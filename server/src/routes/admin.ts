@@ -368,7 +368,8 @@ router.post("/auction/create", requireAdmin, validateBody(createAuctionSchema), 
 async function activateAuctionInTx(
   tx: DbClient,
   auctionId: string | undefined,
-  allowSimultaneous: boolean
+  allowSimultaneous: boolean,
+  previewSeconds?: number
 ): Promise<AuctionRow | null> {
   if (!allowSimultaneous) {
     const { rows: active } = await tx.query<{ id: string }>(
@@ -390,11 +391,13 @@ async function activateAuctionInTx(
   }
 
   const now = new Date();
-  const previewEndsAt = new Date(now.getTime() + 30 * 1000);
+  const previewSec = previewSeconds ?? env.auctionPreviewSeconds;
+  const previewEndsAt = previewSec > 0 ? new Date(now.getTime() + previewSec * 1000).toISOString() : null;
+  const initialEndsAt = previewSec > 0 ? null : new Date(now.getTime() + auction.duration_seconds * 1000).toISOString();
   const updated = await tx.query<AuctionRow>(
-    `UPDATE auctions SET status = 'LIVE', started_at = $1, preview_ends_at = $2, ends_at = NULL, updated_at = NOW()
-     WHERE id = $3 RETURNING *`,
-    [now.toISOString(), previewEndsAt.toISOString(), auction.id]
+    `UPDATE auctions SET status = 'LIVE', started_at = $1, preview_ends_at = $2, ends_at = $3, updated_at = NOW()
+     WHERE id = $4 RETURNING *`,
+    [now.toISOString(), previewEndsAt, initialEndsAt, auction.id]
   );
   await tx.query("UPDATE participant_profiles SET auction_status = 'LIVE', updated_at = NOW() WHERE id = $1", [
     auction.participant_id,
@@ -407,9 +410,13 @@ router.post("/auction/start", requireRole("ADMIN", "OWNER"), async (req: Authent
   try {
     const settings = await getEventSettings();
     const auctionId = req.body?.auctionId as string | undefined;
+    const previewSeconds =
+      typeof req.body?.previewSeconds === "number" && req.body.previewSeconds >= 0
+        ? req.body.previewSeconds
+        : undefined;
 
     const started = await withTransaction((tx) =>
-      activateAuctionInTx(tx, auctionId, settings.allowSimultaneousAuctions)
+      activateAuctionInTx(tx, auctionId, settings.allowSimultaneousAuctions, previewSeconds)
     );
     if (!started) throw new AppError("No scheduled auction found to start", 404);
 

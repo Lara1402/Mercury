@@ -55,6 +55,7 @@ function mapAuction(a: AuctionJoinRow) {
     minimumIncrement: a.minimum_increment,
     durationSeconds: a.duration_seconds,
     startedAt: a.started_at,
+    previewEndsAt: a.preview_ends_at ?? null,
     endsAt: a.ends_at,
     pausedRemainingMs: a.paused_remaining_ms,
     finalPrice: a.final_price,

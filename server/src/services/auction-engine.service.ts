@@ -498,7 +498,13 @@ export async function getCurrentAuctionStateV1(auctionId: string) {
 export async function startAuction(
   auctionId: string | undefined,
   actorId: string,
-  options?: { requireReadyOnly?: boolean; actorRole?: string; ipAddress?: string; userAgent?: string }
+  options?: {
+    requireReadyOnly?: boolean;
+    previewSeconds?: number;
+    actorRole?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }
 ) {
   const settings = await getEventSettings();
   const txResult = await withTransaction(async (tx) => {
@@ -529,7 +535,9 @@ export async function startAuction(
     }
 
     const dbNow = await getAuthoritativeServerTime(tx);
-    const previewEndsAt = addSeconds(dbNow, 30);
+    const previewSec = options?.previewSeconds ?? env.auctionPreviewSeconds;
+    const previewEndsAt = previewSec > 0 ? addSeconds(dbNow, previewSec) : null;
+    const initialEndsAt = previewSec > 0 ? null : addSeconds(dbNow, auction.duration_seconds);
 
     const updated = await tx.query<AuctionRow>(
       `UPDATE auctions
@@ -538,19 +546,24 @@ export async function startAuction(
            current_bidder_id = NULL,
            started_at = $1,
            preview_ends_at = $2,
-           ends_at = NULL,
+           ends_at = $3,
            paused_remaining_ms = NULL,
            updated_at = NOW()
-       WHERE id = $3
+       WHERE id = $4
        RETURNING *`,
-      [dbNow.toISOString(), previewEndsAt.toISOString(), auction.id]
+      [
+        dbNow.toISOString(),
+        previewEndsAt ? previewEndsAt.toISOString() : null,
+        initialEndsAt ? initialEndsAt.toISOString() : null,
+        auction.id,
+      ]
     );
     await tx.query(
       "UPDATE participant_profiles SET auction_status = 'LIVE', updated_at = NOW() WHERE id = $1",
       [auction.participant_id]
     );
 
-    return { auction: updated.rows[0], now: dbNow, endsAt: previewEndsAt };
+    return { auction: updated.rows[0], now: dbNow, endsAt: previewEndsAt ?? initialEndsAt ?? dbNow };
   });
 
   await writeAuditLog({

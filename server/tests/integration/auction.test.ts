@@ -711,4 +711,79 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
     expect(listInvites.status).toBe(200);
     expect(listInvites.body.items[0].claimedUserId).toBe(ownerSignup.body.user.id);
   });
+
+  it("enforces 30s preview with bidding disabled, starts 10s countdown on 1st valid bid, resets on valid bids, ignores invalid bids, and settles on expiry", async () => {
+    const startRes = await request(app)
+      .post("/api/admin/auction/start")
+      .set("Cookie", adminCookie)
+      .send({ auctionId, previewSeconds: 30 });
+    expect(startRes.status).toBe(200);
+    expect(startRes.body.auction.preview_ends_at).toBeTruthy();
+    expect(startRes.body.auction.ends_at).toBeNull();
+
+    // Bids during 30s preview are rejected and do not set ends_at
+    const previewBid = await request(app)
+      .post(`/api/auctions/${auctionId}/bid`)
+      .set("Cookie", owner1Cookie)
+      .send({ amount: 500, idempotencyKey: "prev-1" });
+    expect(previewBid.status).toBe(400);
+
+    const duringPreview = await request(app).get("/api/auctions").set("Cookie", owner1Cookie);
+    expect(duringPreview.body.liveAuction.endsAt).toBeNull();
+    expect(duringPreview.body.liveAuction.previewEndsAt).toBeTruthy();
+
+    // End the 30s preview; bidding opens without a countdown until 1st valid bid
+    await query("UPDATE auctions SET preview_ends_at = $1 WHERE id = $2", [
+      new Date(Date.now() - 1000).toISOString(),
+      auctionId,
+    ]);
+
+    const firstBid = await request(app)
+      .post(`/api/auctions/${auctionId}/bid`)
+      .set("Cookie", owner1Cookie)
+      .send({ amount: 500, idempotencyKey: "first-post-preview" });
+    expect(firstBid.status).toBe(201);
+    const firstDeadlineMs = new Date(firstBid.body.auction.ends_at).getTime();
+    expect(firstDeadlineMs).toBeGreaterThan(Date.now() + 5000);
+
+    // Rejected/invalid bid does not alter ends_at
+    const badBid = await request(app)
+      .post(`/api/auctions/${auctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 550, idempotencyKey: "bad-inc-1" });
+    expect(badBid.status).toBe(400);
+    const { rows: afterBad } = await query<{ ends_at: string }>(
+      "SELECT ends_at FROM auctions WHERE id = $1",
+      [auctionId]
+    );
+    expect(new Date(afterBad[0].ends_at).getTime()).toBe(firstDeadlineMs);
+
+    // Subsequent valid bid resets countdown to 10 seconds
+    await query("UPDATE auctions SET ends_at = $1 WHERE id = $2", [
+      new Date(Date.now() + 2000).toISOString(),
+      auctionId,
+    ]);
+    const secondBid = await request(app)
+      .post(`/api/auctions/${auctionId}/bid`)
+      .set("Cookie", owner2Cookie)
+      .send({ amount: 750, idempotencyKey: "second-post-preview" });
+    expect(secondBid.status).toBe(201);
+    expect(new Date(secondBid.body.auction.ends_at).getTime()).toBeGreaterThan(Date.now() + 5000);
+
+    // Expire countdown and verify automatic settlement awards highest valid bidder (owner2)
+    await query("UPDATE auctions SET ends_at = $1 WHERE id = $2", [
+      new Date(Date.now() - 1000).toISOString(),
+      auctionId,
+    ]);
+    const closed = await processExpiredAuctions({ autoAdvanceNext: false });
+    expect(closed).toBe(1);
+
+    const { rows: settled } = await query<{ status: string; winner_id: string; final_price: number }>(
+      "SELECT status, winner_id, final_price FROM auctions WHERE id = $1",
+      [auctionId]
+    );
+    expect(settled[0].status).toBe("COMPLETED");
+    expect(settled[0].winner_id).toBe(owner2Id);
+    expect(settled[0].final_price).toBe(750);
+  });
 });

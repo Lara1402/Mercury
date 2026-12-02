@@ -60,6 +60,7 @@ const envSchema = z.object({
   // Workers & Auction Defaults
   ENABLE_BACKGROUND_WORKERS: booleanTrueDefault,
   AUCTION_DEFAULT_DURATION_SECONDS: z.coerce.number().int().min(3).max(300).default(10),
+  AUCTION_PREVIEW_SECONDS: z.coerce.number().int().min(0).max(300).optional(),
   AUCTION_MIN_BID_INCREMENT_KP: z.coerce.number().int().min(1).default(250),
 
   // Admin Bootstrap
@@ -155,6 +156,7 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     backendUrl: data.BACKEND_URL,
     enableBackgroundWorkers: data.ENABLE_BACKGROUND_WORKERS,
     auctionDefaultDurationSeconds: data.AUCTION_DEFAULT_DURATION_SECONDS,
+    auctionPreviewSeconds: data.AUCTION_PREVIEW_SECONDS ?? (data.NODE_ENV === "test" ? 0 : 30),
     auctionMinBidIncrementKp: data.AUCTION_MIN_BID_INCREMENT_KP,
     platformSyncEnabled: data.PLATFORM_SYNC_ENABLED,
     githubToken: data.GITHUB_TOKEN,
