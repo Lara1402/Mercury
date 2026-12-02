@@ -372,4 +372,68 @@ describe("Task 9: Admin Data APIs (Users, Teams, Players, Audit Logs)", () => {
     expect(pausedTimerRes.status).toBe(200);
     expect(pausedTimerRes.body.auction.paused_remaining_ms).toBeGreaterThanOrEqual(20000);
   });
+
+  it("cleans auction history, queue, and activity while preserving owners/players and resetting wallets to 20k", async () => {
+    const ownerRes = await request(app)
+      .post("/api/admin/owners")
+      .set("Cookie", adminCookie)
+      .send({
+        name: "Reset Keep Owner",
+        email: "keepowner@data.local",
+        password: "Password123!",
+        ownerNumber: 12,
+        initialBalance: 12500,
+      });
+    expect(ownerRes.status).toBe(201);
+    const keepOwnerId = ownerRes.body.owner.id as string;
+
+    const pRes = await request(app)
+      .post("/api/admin/participants")
+      .set("Cookie", adminCookie)
+      .send({ name: "Reset Keep Player", email: "keepplayer@data.local", category: "ELITE", year: 1 });
+    expect(pRes.status).toBe(201);
+    const keepPlayerId = pRes.body.profile.id as string;
+
+    await query(
+      `UPDATE participant_profiles SET auction_status = 'SOLD', owner_id = $1, acquired_price = 3000 WHERE id = $2`,
+      [keepOwnerId, keepPlayerId]
+    );
+    await query(
+      `UPDATE owner_wallets SET balance = 17000, reserved_balance = 500, total_spent = 3000, acquired_count = 1 WHERE owner_id = $1`,
+      [keepOwnerId]
+    );
+
+    const resetRes = await request(app)
+      .post("/api/admin/auction/reset-history")
+      .set("Cookie", adminCookie)
+      .send({ confirmText: "RESET AUCTION HISTORY" });
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.body.walletBalance).toBe(20000);
+
+    const { rows: auctionsLeft } = await query("SELECT id FROM auctions");
+    const { rows: bidsLeft } = await query("SELECT id FROM bids");
+    const { rows: actLeft } = await query("SELECT id FROM auction_activity");
+    const { rows: txLeft } = await query("SELECT id FROM wallet_transactions");
+    expect(auctionsLeft).toHaveLength(0);
+    expect(bidsLeft).toHaveLength(0);
+    expect(actLeft).toHaveLength(0);
+    expect(txLeft).toHaveLength(0);
+
+    const { rows: walletAfter } = await query<{
+      balance: number;
+      reserved_balance: number;
+      total_spent: number;
+      acquired_count: number;
+    }>("SELECT balance, reserved_balance, total_spent, acquired_count FROM owner_wallets WHERE owner_id = $1", [
+      keepOwnerId,
+    ]);
+    expect(walletAfter[0]).toEqual({ balance: 20000, reserved_balance: 0, total_spent: 0, acquired_count: 0 });
+
+    const { rows: playerAfter } = await query<{
+      auction_status: string;
+      owner_id: string | null;
+      acquired_price: number;
+    }>("SELECT auction_status, owner_id, acquired_price FROM participant_profiles WHERE id = $1", [keepPlayerId]);
+    expect(playerAfter[0]).toEqual({ auction_status: "AVAILABLE", owner_id: null, acquired_price: 0 });
+  });
 });

@@ -1393,6 +1393,44 @@ router.post("/reset", requireAdmin, async (req: AuthenticatedRequest, res, next)
   }
 });
 
+router.post("/auction/reset-history", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (req.body?.confirmText !== "RESET AUCTION HISTORY") {
+      throw new AppError("Confirmation phrase 'RESET AUCTION HISTORY' is required", 400);
+    }
+
+    const settings = await getEventSettings();
+    const resetWalletKP = settings.initialOwnerKP > 0 ? settings.initialOwnerKP : 20000;
+
+    await withTransaction(async (tx) => {
+      await tx.query("DELETE FROM auction_activity");
+      await tx.query("DELETE FROM bids");
+      await tx.query("DELETE FROM auctions");
+      await tx.query("DELETE FROM wallet_transactions");
+      await tx.query(
+        `UPDATE owner_wallets
+         SET initial_balance = $1, balance = $1, reserved_balance = 0, total_spent = 0, acquired_count = 0, updated_at = NOW()`,
+        [resetWalletKP]
+      );
+      await tx.query(
+        `UPDATE participant_profiles
+         SET auction_status = 'AVAILABLE', owner_id = NULL, acquired_price = 0, updated_at = NOW()`
+      );
+    });
+
+    await recordAudit("AUCTION_HISTORY_RESET", req.user!.id, "EventSettings", "singleton", {
+      resetWalletKP,
+    });
+    emitAuctionEvent("auction:state", { action: "HISTORY_RESET" });
+    emitAuctionEvent("leaderboard:update", {});
+    emitAuctionEvent("wallet:update", {});
+
+    res.json({ ok: true, walletBalance: resetWalletKP });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/owner-invites", async (_req, res, next) => {
   try {
     const { rows } = await query(
