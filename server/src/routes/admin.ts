@@ -17,6 +17,7 @@ import { adjustWalletBalance, createInitialWallet, reconcileWallets } from "../s
 import { closeAuction, type AuctionRow } from "../services/auctionEngine.js";
 import { emitAuctionEvent } from "../socket.js";
 import { normalizePlatformHandle } from "../utils/platforms.js";
+import { platformService } from "../services/platform-sync.service.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -228,6 +229,41 @@ router.post(
     }
   }
 );
+
+router.post("/participants/sync-all", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { rows } = await query<{ id: string }>(
+      "SELECT id FROM participant_profiles ORDER BY participant_id ASC"
+    );
+
+    let syncedParticipants = 0;
+    const batchSize = 4;
+    for (let i = 0; i < rows.length; i += batchSize) {
+      const batch = rows.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (p) => {
+          const results = await platformService.syncAllPlatformsForParticipant(
+            p.id,
+            ["CODEFORCES", "LEETCODE", "CODECHEF"],
+            { bypassCache: true, timeoutMs: 8000 }
+          );
+          if (results.some((r) => (r as { sync_status?: string }).sync_status === "SYNCED")) {
+            syncedParticipants++;
+          }
+        })
+      );
+    }
+
+    await recordAudit("PARTICIPANTS_BULK_SYNCED", req.user!.id, "ParticipantProfile", "all", {
+      total: rows.length,
+      syncedParticipants,
+    });
+
+    res.json({ ok: true, total: rows.length, syncedParticipants });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post("/participants/:id/verify", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
   try {
