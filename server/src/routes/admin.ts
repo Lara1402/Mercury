@@ -1403,10 +1403,15 @@ router.post("/auction/reset-history", requireAdmin, async (req: AuthenticatedReq
     const resetWalletKP = settings.initialOwnerKP > 0 ? settings.initialOwnerKP : 20000;
 
     await withTransaction(async (tx) => {
-      await tx.query("DELETE FROM auction_activity");
+      const { rows: actTbl } = await tx.query<{ reg: string | null }>(
+        "SELECT to_regclass('public.auction_activity')::text AS reg"
+      );
+      if (actTbl[0]?.reg) {
+        await tx.query("DELETE FROM auction_activity");
+      }
+      await tx.query("DELETE FROM wallet_transactions");
       await tx.query("DELETE FROM bids");
       await tx.query("DELETE FROM auctions");
-      await tx.query("DELETE FROM wallet_transactions");
       await tx.query(
         `UPDATE owner_wallets
          SET initial_balance = $1, balance = $1, reserved_balance = 0, total_spent = 0, acquired_count = 0, updated_at = NOW()`,
