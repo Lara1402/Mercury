@@ -59,6 +59,7 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
+  const [historyResetOpen, setHistoryResetOpen] = useState(false);
 
   const [participantSearch, setParticipantSearch] = useState("");
   const [participantStatus, setParticipantStatus] = useState("");
@@ -979,11 +980,16 @@ export function AdminPage() {
           <div className="border-t border-[var(--border-hairline)] pt-5">
             <h2 className="text-sm font-medium text-[var(--status-error)]">Danger zone</h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Resetting clears all bids, auctions, and wallet transactions and restores initial owner balances.
+              Clean auction history clears live/completed activity, bids, auction queue, and wallet transactions, resets all owner wallets to 20,000 KP, and marks all players AVAILABLE without deleting any owner or participant.
             </p>
-            <Button variant="danger" size="sm" className="mt-3" onClick={() => setResetOpen(true)}>
-              Reset event data
-            </Button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="danger" size="sm" onClick={() => setHistoryResetOpen(true)}>
+                Clean auction history &amp; reset wallets (20,000 KP)
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setResetOpen(true)}>
+                Reset event data (dev/test)
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1000,6 +1006,23 @@ export function AdminPage() {
           ]}
         />
       )}
+
+      <ConfirmationDialog
+        open={historyResetOpen}
+        title="Clean auction history & reset wallets"
+        message="This will clear all live/completed activity, bids, auction queue, and wallet transactions, reset every owner's wallet to 20,000 KP, and set all players to AVAILABLE. All owners, participants, categories, and stats will remain intact. Proceed?"
+        confirmLabel="Clean auction history"
+        danger
+        onCancel={() => setHistoryResetOpen(false)}
+        onConfirm={async () => {
+          setHistoryResetOpen(false);
+          await actionCall(
+            "/api/admin/auction/reset-history",
+            { confirmText: "RESET AUCTION HISTORY" },
+            "Auction history cleared & all wallets reset to 20,000 KP"
+          );
+        }}
+      />
 
       <ConfirmationDialog
         open={resetOpen}
