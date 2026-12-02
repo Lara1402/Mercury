@@ -133,6 +133,7 @@ export interface AuctionItem {
   minimumIncrement: number;
   durationSeconds: number;
   startedAt: string | null;
+  previewEndsAt?: string | null;
   endsAt: string | null;
   pausedRemainingMs: number | null;
   finalPrice: number | null;

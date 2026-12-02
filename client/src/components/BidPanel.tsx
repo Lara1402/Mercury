@@ -28,7 +28,11 @@ export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
   }, [minNext]);
 
   const numericAmount = Number(amount) || 0;
-  const isLive = auction.status === "LIVE";
+  const inPreview =
+    auction.status === "LIVE" &&
+    !auction.endsAt &&
+    Boolean(auction.previewEndsAt && new Date(auction.previewEndsAt).getTime() > Date.now());
+  const isLive = auction.status === "LIVE" && !inPreview;
   const available = wallet?.availableBalance ?? 0;
 
   const submitBid = async (bidValue: number) => {

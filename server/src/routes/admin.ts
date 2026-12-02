@@ -390,11 +390,11 @@ async function activateAuctionInTx(
   }
 
   const now = new Date();
-  const endsAt = new Date(now.getTime() + auction.duration_seconds * 1000);
+  const previewEndsAt = new Date(now.getTime() + 30 * 1000);
   const updated = await tx.query<AuctionRow>(
-    `UPDATE auctions SET status = 'LIVE', started_at = $1, ends_at = $2, updated_at = NOW()
+    `UPDATE auctions SET status = 'LIVE', started_at = $1, preview_ends_at = $2, ends_at = NULL, updated_at = NOW()
      WHERE id = $3 RETURNING *`,
-    [now.toISOString(), endsAt.toISOString(), auction.id]
+    [now.toISOString(), previewEndsAt.toISOString(), auction.id]
   );
   await tx.query("UPDATE participant_profiles SET auction_status = 'LIVE', updated_at = NOW() WHERE id = $1", [
     auction.participant_id,

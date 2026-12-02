@@ -20,6 +20,7 @@ interface AuctionJoinRow {
   minimum_increment: number;
   duration_seconds: number;
   started_at: string | null;
+  preview_ends_at?: string | null;
   ends_at: string | null;
   paused_remaining_ms: number | null;
   winner_id: string | null;

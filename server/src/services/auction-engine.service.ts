@@ -529,7 +529,7 @@ export async function startAuction(
     }
 
     const dbNow = await getAuthoritativeServerTime(tx);
-    const endsAt = addSeconds(dbNow, auction.duration_seconds);
+    const previewEndsAt = addSeconds(dbNow, 30);
 
     const updated = await tx.query<AuctionRow>(
       `UPDATE auctions
@@ -537,19 +537,20 @@ export async function startAuction(
            current_bid = starting_bid,
            current_bidder_id = NULL,
            started_at = $1,
-           ends_at = $2,
+           preview_ends_at = $2,
+           ends_at = NULL,
            paused_remaining_ms = NULL,
            updated_at = NOW()
        WHERE id = $3
        RETURNING *`,
-      [dbNow.toISOString(), endsAt.toISOString(), auction.id]
+      [dbNow.toISOString(), previewEndsAt.toISOString(), auction.id]
     );
     await tx.query(
       "UPDATE participant_profiles SET auction_status = 'LIVE', updated_at = NOW() WHERE id = $1",
       [auction.participant_id]
     );
 
-    return { auction: updated.rows[0], now: dbNow, endsAt };
+    return { auction: updated.rows[0], now: dbNow, endsAt: previewEndsAt };
   });
 
   await writeAuditLog({

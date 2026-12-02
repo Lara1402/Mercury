@@ -265,6 +265,7 @@ export function AuctionGroundPage() {
               <div className="rounded-[var(--radius-lg)] border border-[var(--color-near-black)] bg-[var(--bg-surface)] p-6 text-center">
                 <AuctionTimer
                   endsAt={liveAuction.endsAt}
+                  previewEndsAt={liveAuction.previewEndsAt}
                   status={liveAuction.status}
                   pausedRemainingMs={liveAuction.pausedRemainingMs}
                 />
