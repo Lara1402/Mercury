@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { RefreshCw } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { ParticipantItem } from "../lib/types";
@@ -7,12 +8,15 @@ import { FilterPanel } from "../components/ui/FilterPanel";
 import { Dropdown } from "../components/ui/Dropdown";
 import { Pagination } from "../components/ui/Pagination";
 import { ParticipantCard } from "../components/ParticipantCard";
+import { Button } from "../components/ui/Button";
+import { useToast } from "../components/ui/Toast";
 import { LoadingState } from "../components/ui/LoadingState";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 
 export function PlayersPage() {
   const { user } = useAuth();
+  const { pushToast } = useToast();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
@@ -25,6 +29,7 @@ export function PlayersPage() {
   const [items, setItems] = useState<ParticipantItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [error, setError] = useState("");
 
   const loadPlayers = useCallback(async () => {
@@ -58,13 +63,37 @@ export function PlayersPage() {
     loadPlayers();
   }, [loadPlayers]);
 
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    try {
+      const res = await api<{ total: number; syncedParticipants: number }>(
+        "/api/admin/participants/sync-all",
+        { method: "POST" }
+      );
+      pushToast(`Synced ${res.syncedParticipants}/${res.total} participant profiles`, "success");
+      await loadPlayers();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Sync all failed", "error");
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-medium tracking-tight">Players</h1>
-        <p className="text-xs text-[var(--text-muted)]">
-          Search, filter, and inspect competitive programming profiles
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-medium tracking-tight">Players</h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            Search, filter, and inspect competitive programming profiles
+          </p>
+        </div>
+        {(user?.role === "ADMIN" || user?.role === "OWNER") && (
+          <Button variant="secondary" size="sm" onClick={handleSyncAll} disabled={syncingAll}>
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>{syncingAll ? "Syncing all..." : "Sync all profiles"}</span>
+          </Button>
+        )}
       </div>
 
       <FilterPanel>

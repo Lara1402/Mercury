@@ -230,7 +230,7 @@ router.post(
   }
 );
 
-router.post("/participants/sync-all", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+router.post("/participants/sync-all", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const { rows } = await query<{ id: string }>(
       "SELECT id FROM participant_profiles ORDER BY participant_id ASC"
