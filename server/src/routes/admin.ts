@@ -417,6 +417,7 @@ router.post("/auction/start", requireRole("ADMIN", "OWNER"), async (req: Authent
     emitAuctionEvent("auction:state", {
       auctionId: started.id,
       status: "LIVE",
+      previewEndsAt: (started as AuctionRow & { preview_ends_at?: string | null }).preview_ends_at ?? null,
       endsAt: started.ends_at,
     });
     emitAuctionEvent("activity:event", {
@@ -436,17 +437,22 @@ router.post("/auction/pause", requireRole("ADMIN", "OWNER"), async (req: Authent
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     const { rows } = auctionId
-      ? await query<AuctionRow>("SELECT * FROM auctions WHERE id = $1", [auctionId])
-      : await query<AuctionRow>("SELECT * FROM auctions WHERE status = 'LIVE' LIMIT 1");
+      ? await query<AuctionRow & { preview_ends_at?: string | null }>("SELECT * FROM auctions WHERE id = $1", [auctionId])
+      : await query<AuctionRow & { preview_ends_at?: string | null }>("SELECT * FROM auctions WHERE status = 'LIVE' LIMIT 1");
 
     const auction = rows[0];
     if (!auction || auction.status !== "LIVE") {
       throw new AppError("No LIVE auction found to pause", 404);
     }
 
+    const nowMs = Date.now();
+    const previewRemainingMs =
+      !auction.ends_at && auction.preview_ends_at
+        ? Math.max(0, new Date(auction.preview_ends_at).getTime() - nowMs)
+        : 0;
     const remainingMs = auction.ends_at
-      ? Math.max(1000, new Date(auction.ends_at).getTime() - Date.now())
-      : 30000;
+      ? Math.max(1000, new Date(auction.ends_at).getTime() - nowMs)
+      : previewRemainingMs;
 
     const updated = await query<AuctionRow>(
       "UPDATE auctions SET status = 'PAUSED', paused_remaining_ms = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
@@ -476,27 +482,31 @@ router.post("/auction/resume", requireRole("ADMIN", "OWNER"), async (req: Authen
   try {
     const auctionId = req.body?.auctionId as string | undefined;
     const { rows } = auctionId
-      ? await query<AuctionRow>("SELECT * FROM auctions WHERE id = $1", [auctionId])
-      : await query<AuctionRow>("SELECT * FROM auctions WHERE status = 'PAUSED' LIMIT 1");
+      ? await query<AuctionRow & { preview_ends_at?: string | null }>("SELECT * FROM auctions WHERE id = $1", [auctionId])
+      : await query<AuctionRow & { preview_ends_at?: string | null }>("SELECT * FROM auctions WHERE status = 'PAUSED' LIMIT 1");
 
     const auction = rows[0];
     if (!auction || auction.status !== "PAUSED") {
       throw new AppError("No PAUSED auction found to resume", 404);
     }
 
-    const remainingMs = auction.paused_remaining_ms ?? auction.duration_seconds * 1000;
-    const endsAt = new Date(Date.now() + remainingMs);
+    const remainingMs = auction.paused_remaining_ms ?? 0;
+    const hasActiveBiddingDeadline = Boolean(auction.ends_at);
+    const inPreview = !hasActiveBiddingDeadline && remainingMs > 0;
+    const nextEndsAt = hasActiveBiddingDeadline ? new Date(Date.now() + remainingMs).toISOString() : null;
+    const nextPreviewEndsAt = inPreview ? new Date(Date.now() + remainingMs).toISOString() : auction.preview_ends_at ?? null;
 
     const updated = await query<AuctionRow>(
-      "UPDATE auctions SET status = 'LIVE', ends_at = $1, paused_remaining_ms = NULL, updated_at = NOW() WHERE id = $2 RETURNING *",
-      [endsAt.toISOString(), auction.id]
+      "UPDATE auctions SET status = 'LIVE', ends_at = $1, preview_ends_at = $2, paused_remaining_ms = NULL, updated_at = NOW() WHERE id = $3 RETURNING *",
+      [nextEndsAt, nextPreviewEndsAt, auction.id]
     );
 
     await recordAudit("AUCTION_RESUMED", req.user!.id, "Auction", auction.id);
     emitAuctionEvent("auction:state", {
       auctionId: auction.id,
       status: "LIVE",
-      endsAt: endsAt.toISOString(),
+      previewEndsAt: nextPreviewEndsAt,
+      endsAt: nextEndsAt,
     });
     emitAuctionEvent("activity:event", {
       type: "AUCTION_RESUMED",
