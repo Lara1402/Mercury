@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type {
@@ -309,29 +310,38 @@ export function AuctionGroundPage() {
           {liveAuction ? (
             <>
               <div className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-                <div className="flex items-center gap-3">
-                  {liveAuction.participant.avatar ? (
-                    <img
-                      src={liveAuction.participant.avatar}
-                      alt={liveAuction.participant.displayName}
-                      className="h-12 w-12 rounded-full border border-[var(--border-hairline)] object-cover grayscale"
-                    />
-                  ) : (
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-secondary)] font-mono text-sm font-medium">
-                      {liveAuction.participant.displayName.slice(0, 2)}
-                    </div>
-                  )}
-                  <div>
-                    <Link
-                      to={`/players/${liveAuction.participant.id}`}
-                      className="text-base font-medium text-[var(--text-primary)] hover:underline"
-                    >
-                      {liveAuction.participant.displayName}
-                    </Link>
-                    <div className="font-mono text-xs text-[var(--text-muted)]">
-                      {liveAuction.participant.participantId}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    {liveAuction.participant.avatar ? (
+                      <img
+                        src={liveAuction.participant.avatar}
+                        alt={liveAuction.participant.displayName}
+                        className="h-12 w-12 shrink-0 rounded-full border border-[var(--border-hairline)] object-cover grayscale"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-secondary)] font-mono text-sm font-medium">
+                        {liveAuction.participant.displayName.slice(0, 2)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <Link
+                        to={`/players/${liveAuction.participant.id}`}
+                        className="text-base font-medium text-[var(--text-primary)] hover:underline"
+                      >
+                        {liveAuction.participant.displayName}
+                      </Link>
+                      <div className="font-mono text-xs text-[var(--text-muted)]">
+                        {liveAuction.participant.participantId}
+                      </div>
                     </div>
                   </div>
+                  <Link
+                    to={`/players/${liveAuction.participant.id}`}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--color-border-grey)] bg-[var(--color-white)] px-2.5 text-xs font-medium text-[var(--color-near-black)] transition-colors hover:bg-[var(--color-light-grey)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-near-black)]"
+                  >
+                    <span>View Profile</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
+                  </Link>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
