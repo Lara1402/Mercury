@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('ADMIN', 'OWNER', 'PARTICIPANT')),
-  owner_number INT UNIQUE CHECK (owner_number BETWEEN 1 AND 10),
+  owner_number INT UNIQUE CHECK (owner_number >= 1),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS owner_invites (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT NOT NULL UNIQUE,
   owner_name TEXT NOT NULL DEFAULT '',
-  owner_number INT UNIQUE CHECK (owner_number BETWEEN 1 AND 10),
+  owner_number INT UNIQUE CHECK (owner_number >= 1),
   initial_balance INT CHECK (initial_balance IS NULL OR initial_balance >= 0),
   invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
   claimed_user_id UUID UNIQUE REFERENCES users(id) ON DELETE SET NULL,

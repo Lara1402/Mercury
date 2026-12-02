@@ -233,4 +233,66 @@ describe("Task 9: Admin Data APIs (Users, Teams, Players, Audit Logs)", () => {
     expect(audits.body.data.items.length).toBeLessThanOrEqual(5);
     expect(audits.body.data.total).toBeGreaterThanOrEqual(4);
   });
+
+  it("allows adding >10 owners, removing owners, and adding/modifying/removing participants", async () => {
+    // Add owner #11 (beyond old 10 cap)
+    const createOwnerRes = await request(app)
+      .post("/api/admin/owners")
+      .set("Cookie", adminCookie)
+      .send({
+        name: "Sikarwar",
+        email: "sikarwar@data.local",
+        password: "Password123!",
+        ownerNumber: 11,
+        initialBalance: 20000,
+      });
+    expect(createOwnerRes.status).toBe(201);
+    expect(createOwnerRes.body.owner.owner_number).toBe(11);
+    const createdOwnerId = createOwnerRes.body.owner.id as string;
+
+    // Remove owner #11
+    const removeOwnerRes = await request(app)
+      .delete(`/api/admin/owners/${createdOwnerId}`)
+      .set("Cookie", adminCookie);
+    expect(removeOwnerRes.status).toBe(200);
+    expect(removeOwnerRes.body.ok).toBe(true);
+
+    // Add participant
+    const createPlayerRes = await request(app)
+      .post("/api/admin/participants")
+      .set("Cookie", adminCookie)
+      .send({
+        name: "New Candidate",
+        email: "candidate@data.local",
+        category: "RISING_STAR",
+        year: 1,
+        codeforcesHandle: "https://codeforces.com/profile/tourist",
+      });
+    expect(createPlayerRes.status).toBe(201);
+    const pId = createPlayerRes.body.profile.id as string;
+    expect(createPlayerRes.body.profile.base_price).toBe(1000);
+    expect(createPlayerRes.body.profile.codeforces_handle).toBe("tourist");
+
+    // Modify participant
+    const patchPlayerRes = await request(app)
+      .patch(`/api/admin/participants/${pId}`)
+      .set("Cookie", adminCookie)
+      .send({
+        displayName: "Updated Candidate",
+        category: "MARQUEE",
+        year: 2,
+      });
+    expect(patchPlayerRes.status).toBe(200);
+    expect(patchPlayerRes.body.profile.display_name).toBe("Updated Candidate");
+    expect(patchPlayerRes.body.profile.category).toBe("MARQUEE");
+    expect(patchPlayerRes.body.profile.base_price).toBe(4000);
+    expect(patchPlayerRes.body.profile.year).toBe(2);
+
+    // Delete participant
+    const delPlayerRes = await request(app)
+      .delete(`/api/admin/participants/${pId}`)
+      .set("Cookie", adminCookie);
+    expect(delPlayerRes.status).toBe(200);
+    expect(delPlayerRes.body.ok).toBe(true);
+  });
 });
