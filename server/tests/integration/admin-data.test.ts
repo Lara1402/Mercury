@@ -250,6 +250,15 @@ describe("Task 9: Admin Data APIs (Users, Teams, Players, Audit Logs)", () => {
     expect(createOwnerRes.body.owner.owner_number).toBe(11);
     const createdOwnerId = createOwnerRes.body.owner.id as string;
 
+    // Simulate a wallet transaction where the owner was the actor (e.g., bid reserve/debit)
+    await query(
+      `INSERT INTO wallet_transactions (
+         owner_id, type, amount, previous_balance, new_balance, previous_reserved, new_reserved,
+         actor_id, reason, status
+       ) VALUES ($1, 'AUCTION_SETTLEMENT', 3000, 20000, 17000, 0, 0, $1, 'Simulated bid settlement', 'COMPLETED')`,
+      [createdOwnerId]
+    );
+
     // Remove owner #11
     const removeOwnerRes = await request(app)
       .delete(`/api/admin/owners/${createdOwnerId}`)

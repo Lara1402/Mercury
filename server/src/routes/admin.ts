@@ -187,10 +187,17 @@ router.delete("/owners/:id", requireAdmin, async (req: AuthenticatedRequest, res
         [ownerId]
       );
       await tx.query("UPDATE auctions SET winner_id = NULL WHERE winner_id = $1", [ownerId]);
-      await tx.query("DELETE FROM owner_invites WHERE claimed_user_id = $1 OR LOWER(email) = LOWER($2)", [
-        ownerId,
-        owner.email,
-      ]);
+      await tx.query("UPDATE auctions SET current_bidder_id = NULL WHERE current_bidder_id = $1", [ownerId]);
+      await tx.query("DELETE FROM wallet_transactions WHERE owner_id = $1", [ownerId]);
+      await tx.query("UPDATE wallet_transactions SET actor_id = $2 WHERE actor_id = $1", [ownerId, req.user!.id]);
+      await tx.query("DELETE FROM bids WHERE owner_id = $1", [ownerId]);
+      await tx.query("DELETE FROM owner_wallets WHERE owner_id = $1", [ownerId]);
+      await tx.query("UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1", [ownerId]);
+      await tx.query("UPDATE auction_activity SET owner_id = NULL WHERE owner_id = $1", [ownerId]);
+      await tx.query(
+        "DELETE FROM owner_invites WHERE claimed_user_id = $1 OR invited_by = $1 OR LOWER(email) = LOWER($2)",
+        [ownerId, owner.email]
+      );
       await tx.query("DELETE FROM users WHERE id = $1", [ownerId]);
 
       return owner;
@@ -458,8 +465,18 @@ router.delete("/participants/:id", requireAdmin, async (req: AuthenticatedReques
         throw new AppError("Cannot delete a participant with an active live or paused auction", 409);
       }
 
-      await tx.query("DELETE FROM users WHERE id = $1 AND role = 'PARTICIPANT'", [existing.user_id]);
+      await tx.query("UPDATE wallet_transactions SET participant_id = NULL WHERE participant_id = $1", [participantId]);
+      await tx.query("UPDATE wallet_transactions SET actor_id = $2 WHERE actor_id = $1", [
+        existing.user_id,
+        req.user!.id,
+      ]);
+      await tx.query("UPDATE auction_activity SET participant_id = NULL WHERE participant_id = $1", [participantId]);
+      await tx.query("UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1", [existing.user_id]);
+      await tx.query("DELETE FROM bids WHERE participant_id = $1", [participantId]);
+      await tx.query("DELETE FROM auctions WHERE participant_id = $1", [participantId]);
+      await tx.query("DELETE FROM platform_stats WHERE participant_id = $1", [participantId]);
       await tx.query("DELETE FROM participant_profiles WHERE id = $1", [participantId]);
+      await tx.query("DELETE FROM users WHERE id = $1 AND role = 'PARTICIPANT'", [existing.user_id]);
       return existing;
     });
 
