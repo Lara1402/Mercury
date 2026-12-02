@@ -187,10 +187,17 @@ router.delete("/owners/:id", requireAdmin, async (req: AuthenticatedRequest, res
         [ownerId]
       );
       await tx.query("UPDATE auctions SET winner_id = NULL WHERE winner_id = $1", [ownerId]);
-      await tx.query("DELETE FROM owner_invites WHERE claimed_user_id = $1 OR LOWER(email) = LOWER($2)", [
-        ownerId,
-        owner.email,
-      ]);
+      await tx.query("UPDATE auctions SET current_bidder_id = NULL WHERE current_bidder_id = $1", [ownerId]);
+      await tx.query("DELETE FROM wallet_transactions WHERE owner_id = $1", [ownerId]);
+      await tx.query("UPDATE wallet_transactions SET actor_id = $2 WHERE actor_id = $1", [ownerId, req.user!.id]);
+      await tx.query("DELETE FROM bids WHERE owner_id = $1", [ownerId]);
+      await tx.query("DELETE FROM owner_wallets WHERE owner_id = $1", [ownerId]);
+      await tx.query("UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1", [ownerId]);
+      await tx.query("UPDATE auction_activity SET owner_id = NULL WHERE owner_id = $1", [ownerId]);
+      await tx.query(
+        "DELETE FROM owner_invites WHERE claimed_user_id = $1 OR invited_by = $1 OR LOWER(email) = LOWER($2)",
+        [ownerId, owner.email]
+      );
       await tx.query("DELETE FROM users WHERE id = $1", [ownerId]);
 
       return owner;
@@ -222,6 +229,7 @@ const createParticipantSchema = z.object({
   year: z.number().int().min(1).max(4).optional().nullable(),
   category: z.enum(["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"]).optional().default("RISING_STAR"),
   basePrice: z.number().int().min(0).optional(),
+  bio: z.string().trim().max(500).optional().default(""),
   profileVerified: z.boolean().optional().default(true),
 });
 
@@ -254,14 +262,15 @@ router.post(
 
         const profRes = await tx.query(
           `INSERT INTO participant_profiles (
-             user_id, participant_id, display_name,
+             user_id, participant_id, display_name, bio,
              codeforces_handle, codechef_handle, leetcode_handle, hackerrank_handle, gfg_handle, github_username,
              year, category, base_price, profile_verified
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
           [
             userRes.rows[0].id,
             participantId,
             body.name,
+            body.bio,
             cfHandle,
             ccHandle,
             lcHandle,
@@ -289,6 +298,7 @@ router.post(
 
 const updateParticipantSchema = z.object({
   displayName: z.string().trim().min(2).max(100).optional(),
+  bio: z.string().trim().max(500).optional(),
   codeforcesHandle: z.string().trim().max(200).optional(),
   codechefHandle: z.string().trim().max(200).optional(),
   leetcodeHandle: z.string().trim().max(200).optional(),
@@ -316,6 +326,7 @@ router.patch(
           user_id: string;
           participant_id: string;
           display_name: string;
+          bio: string;
           codeforces_handle: string;
           codechef_handle: string;
           leetcode_handle: string;
@@ -338,6 +349,7 @@ router.patch(
             ? getBasePriceForCategory(body.category)
             : existing.base_price;
         const nextName = body.displayName ?? existing.display_name;
+        const nextBio = body.bio !== undefined ? body.bio : existing.bio;
         const nextYear = body.year !== undefined ? body.year : existing.year;
         const nextVerified = body.profileVerified ?? existing.profile_verified;
         const nextCf =
@@ -368,21 +380,23 @@ router.patch(
         const { rows: profRows } = await tx.query(
           `UPDATE participant_profiles
            SET display_name = $1,
-               codeforces_handle = $2,
-               codechef_handle = $3,
-               leetcode_handle = $4,
-               hackerrank_handle = $5,
-               gfg_handle = $6,
-               github_username = $7,
-               year = $8,
-               category = $9,
-               base_price = $10,
-               profile_verified = $11,
+               bio = $2,
+               codeforces_handle = $3,
+               codechef_handle = $4,
+               leetcode_handle = $5,
+               hackerrank_handle = $6,
+               gfg_handle = $7,
+               github_username = $8,
+               year = $9,
+               category = $10,
+               base_price = $11,
+               profile_verified = $12,
                updated_at = NOW()
-           WHERE id = $12
+           WHERE id = $13
            RETURNING *`,
           [
             nextName,
+            nextBio,
             nextCf,
             nextCc,
             nextLc,
@@ -458,8 +472,18 @@ router.delete("/participants/:id", requireAdmin, async (req: AuthenticatedReques
         throw new AppError("Cannot delete a participant with an active live or paused auction", 409);
       }
 
-      await tx.query("DELETE FROM users WHERE id = $1 AND role = 'PARTICIPANT'", [existing.user_id]);
+      await tx.query("UPDATE wallet_transactions SET participant_id = NULL WHERE participant_id = $1", [participantId]);
+      await tx.query("UPDATE wallet_transactions SET actor_id = $2 WHERE actor_id = $1", [
+        existing.user_id,
+        req.user!.id,
+      ]);
+      await tx.query("UPDATE auction_activity SET participant_id = NULL WHERE participant_id = $1", [participantId]);
+      await tx.query("UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1", [existing.user_id]);
+      await tx.query("DELETE FROM bids WHERE participant_id = $1", [participantId]);
+      await tx.query("DELETE FROM auctions WHERE participant_id = $1", [participantId]);
+      await tx.query("DELETE FROM platform_stats WHERE participant_id = $1", [participantId]);
       await tx.query("DELETE FROM participant_profiles WHERE id = $1", [participantId]);
+      await tx.query("DELETE FROM users WHERE id = $1 AND role = 'PARTICIPANT'", [existing.user_id]);
       return existing;
     });
 
@@ -886,6 +910,153 @@ router.post("/auction/resume", requireRole("ADMIN", "OWNER"), async (req: Authen
     });
 
     res.json({ auction: updated.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const reorderSchema = z.object({
+  auctionId: z.string().min(1),
+  direction: z.enum(["UP", "DOWN"]),
+});
+
+router.post("/auction/reorder", requireAdmin, validateBody(reorderSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { auctionId, direction } = req.body as z.infer<typeof reorderSchema>;
+    const result = await withTransaction(async (tx) => {
+      const { rows: queued } = await tx.query<{ id: string; queue_order: number }>(
+        "SELECT id, queue_order FROM auctions WHERE status IN ('CREATED', 'SCHEDULED') ORDER BY queue_order ASC, created_at ASC FOR UPDATE"
+      );
+      const idx = queued.findIndex((a) => a.id === auctionId);
+      if (idx === -1) throw new AppError("Queued auction not found", 404);
+
+      const targetIdx = direction === "UP" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= queued.length) {
+        return { moved: false };
+      }
+
+      // Normalize queue_order sequentially first so swaps are always distinct and deterministic
+      const reordered = [...queued];
+      const [item] = reordered.splice(idx, 1);
+      reordered.splice(targetIdx, 0, item);
+
+      for (let i = 0; i < reordered.length; i++) {
+        await tx.query("UPDATE auctions SET queue_order = $1, updated_at = NOW() WHERE id = $2", [
+          i + 1,
+          reordered[i].id,
+        ]);
+      }
+
+      return { moved: true };
+    });
+
+    if (result.moved) {
+      await recordAudit("AUCTION_QUEUE_REORDERED", req.user!.id, "Auction", auctionId, { direction });
+      emitAuctionEvent("auction:state", { action: "QUEUE_REORDERED" });
+    }
+    res.json({ ok: true, moved: result.moved });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const timerAdjustSchema = z.object({
+  auctionId: z.string().optional(),
+  addSeconds: z.number().int().min(-300).max(600).optional(),
+  setSeconds: z.number().int().min(3).max(600).optional(),
+});
+
+router.post("/auction/timer", requireAdmin, validateBody(timerAdjustSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { auctionId, addSeconds, setSeconds } = req.body as z.infer<typeof timerAdjustSchema>;
+    if (addSeconds === undefined && setSeconds === undefined) {
+      throw new AppError("Either addSeconds or setSeconds is required", 400);
+    }
+
+    const updated = await withTransaction(async (tx) => {
+      const { rows } = auctionId
+        ? await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+            "SELECT * FROM auctions WHERE id = $1 FOR UPDATE",
+            [auctionId]
+          )
+        : await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+            "SELECT * FROM auctions WHERE status IN ('LIVE', 'PAUSED') ORDER BY queue_order ASC LIMIT 1 FOR UPDATE"
+          );
+
+      const auction = rows[0];
+      if (!auction || (auction.status !== "LIVE" && auction.status !== "PAUSED")) {
+        throw new AppError("No active LIVE or PAUSED auction found", 404);
+      }
+
+      const nowMs = Date.now();
+
+      if (auction.status === "PAUSED") {
+        const currentRemaining = auction.paused_remaining_ms ?? 0;
+        const nextRemainingMs =
+          setSeconds !== undefined
+            ? setSeconds * 1000
+            : Math.max(3000, currentRemaining + (addSeconds ?? 0) * 1000);
+        const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+          "UPDATE auctions SET paused_remaining_ms = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+          [nextRemainingMs, auction.id]
+        );
+        return uRows[0];
+      }
+
+      // LIVE auction
+      const inBiddingCountdown = Boolean(auction.ends_at);
+      const inPreview =
+        !inBiddingCountdown &&
+        Boolean(auction.preview_ends_at) &&
+        new Date(auction.preview_ends_at!).getTime() > nowMs;
+
+      if (inPreview) {
+        const baseMs = new Date(auction.preview_ends_at!).getTime();
+        const nextPreviewMs =
+          setSeconds !== undefined
+            ? nowMs + setSeconds * 1000
+            : Math.max(nowMs + 3000, baseMs + (addSeconds ?? 0) * 1000);
+        const nextPreviewIso = new Date(nextPreviewMs).toISOString();
+        const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+          "UPDATE auctions SET preview_ends_at = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+          [nextPreviewIso, auction.id]
+        );
+        return uRows[0];
+      }
+
+      // Active bidding countdown (or open bidding before first bid)
+      const baseMs = auction.ends_at ? Math.max(nowMs, new Date(auction.ends_at).getTime()) : nowMs;
+      const nextEndsMs =
+        setSeconds !== undefined
+          ? nowMs + setSeconds * 1000
+          : Math.max(nowMs + 3000, baseMs + (addSeconds ?? 0) * 1000);
+      const nextEndsIso = new Date(nextEndsMs).toISOString();
+      const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+        "UPDATE auctions SET ends_at = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+        [nextEndsIso, auction.id]
+      );
+      return uRows[0];
+    });
+
+    await recordAudit("AUCTION_TIMER_UPDATED", req.user!.id, "Auction", updated.id, {
+      addSeconds,
+      setSeconds,
+    });
+    emitAuctionEvent("auction:state", {
+      auctionId: updated.id,
+      status: updated.status,
+      previewEndsAt: updated.preview_ends_at ?? null,
+      endsAt: updated.ends_at ?? null,
+      pausedRemainingMs: updated.paused_remaining_ms ?? null,
+    });
+    emitAuctionEvent("activity:event", {
+      type: "AUCTION_TIMER_UPDATED",
+      message: "Auction timer adjusted by admin",
+      auctionId: updated.id,
+      timestamp: new Date().toISOString(),
+    });
+
+    res.json({ auction: updated });
   } catch (err) {
     next(err);
   }
