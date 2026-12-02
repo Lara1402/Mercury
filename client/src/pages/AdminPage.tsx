@@ -364,7 +364,15 @@ export function AdminPage() {
                 />
               ))}
             </div>
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => actionCall("/api/admin/participants/sync-all", {}, "All participant CP profiles synced")}
+              >
+                Sync all CP profiles
+              </Button>
               <Button type="submit" size="sm">Add participant</Button>
             </div>
           </form>
