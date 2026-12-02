@@ -9,6 +9,9 @@ import { Currency } from "../components/ui/Currency";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
 import { DataTable } from "../components/ui/DataTable";
+import { SearchBar } from "../components/ui/SearchBar";
+import { FilterPanel } from "../components/ui/FilterPanel";
+import { Dropdown } from "../components/ui/Dropdown";
 import { ConfirmationDialog } from "../components/ui/ConfirmationDialog";
 import { LoadingState } from "../components/ui/LoadingState";
 import { ErrorState } from "../components/ui/ErrorState";
@@ -56,6 +59,11 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
+
+  const [participantSearch, setParticipantSearch] = useState("");
+  const [participantStatus, setParticipantStatus] = useState("");
+  const [participantCategory, setParticipantCategory] = useState("");
+  const [participantYear, setParticipantYear] = useState("");
 
   const [newOwner, setNewOwner] = useState({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
   const [inviteForm, setInviteForm] = useState({
@@ -377,8 +385,72 @@ export function AdminPage() {
             </div>
           </form>
 
+          <FilterPanel>
+            <SearchBar
+              value={participantSearch}
+              onChange={setParticipantSearch}
+              placeholder="Search name, ID, or handle"
+              className="w-full sm:w-64"
+            />
+            <Dropdown
+              label="Status"
+              value={participantStatus}
+              onChange={setParticipantStatus}
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "AVAILABLE", label: "Available" },
+                { value: "LIVE", label: "Live" },
+                { value: "SOLD", label: "Sold" },
+                { value: "UNSOLD", label: "Unsold" },
+              ]}
+            />
+            <Dropdown
+              label="Category"
+              value={participantCategory}
+              onChange={setParticipantCategory}
+              options={[
+                { value: "", label: "All categories" },
+                { value: "MARQUEE", label: "Marquee" },
+                { value: "ELITE", label: "Elite" },
+                { value: "CHALLENGER", label: "Challenger" },
+                { value: "RISING_STAR", label: "Rising Star" },
+              ]}
+            />
+            <Dropdown
+              label="Year"
+              value={participantYear}
+              onChange={setParticipantYear}
+              options={[
+                { value: "", label: "All years" },
+                { value: "1", label: "1st Year" },
+                { value: "2", label: "2nd Year" },
+              ]}
+            />
+          </FilterPanel>
+
           <DataTable
-            rows={participants}
+            rows={participants.filter((p) => {
+              if (participantStatus && p.auctionStatus !== participantStatus) return false;
+              if (participantCategory && p.category !== participantCategory) return false;
+              if (participantYear && String(p.year ?? "") !== participantYear) return false;
+              if (participantSearch.trim()) {
+                const q = participantSearch.trim().toLowerCase();
+                const hay = [
+                  p.displayName,
+                  p.participantId,
+                  p.codeforcesHandle,
+                  p.leetcodeHandle,
+                  p.codechefHandle,
+                  p.hackerrankHandle ?? "",
+                  p.gfgHandle ?? "",
+                  p.githubUsername,
+                ]
+                  .join(" ")
+                  .toLowerCase();
+                if (!hay.includes(q)) return false;
+              }
+              return true;
+            })}
             rowKey={(p) => p.id}
             columns={[
               { key: "id", header: "ID", render: (p) => <span className="font-mono text-xs">{p.participantId}</span> },
