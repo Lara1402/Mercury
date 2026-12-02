@@ -225,7 +225,37 @@ router.get("/:id", requireAuth, async (req: AuthenticatedRequest, res, next) => 
         syncStatus: s.sync_status,
         errorMessage: s.error_message,
       })),
-      auction: auctionRows[0] ?? null,
+      auction: auctionRows[0]
+        ? {
+            id: auctionRows[0].id,
+            status: auctionRows[0].status,
+            startingBid: auctionRows[0].starting_bid,
+            currentBid: auctionRows[0].current_bid,
+            minimumIncrement: auctionRows[0].minimum_increment,
+            durationSeconds: auctionRows[0].duration_seconds,
+            startedAt: auctionRows[0].started_at,
+            previewEndsAt: auctionRows[0].preview_ends_at ?? null,
+            endsAt: auctionRows[0].ends_at,
+            pausedRemainingMs: auctionRows[0].paused_remaining_ms,
+            finalPrice: auctionRows[0].final_price,
+            queueOrder: auctionRows[0].queue_order,
+            participant: profile,
+            currentBidder: auctionRows[0].current_bidder_id
+              ? {
+                  id: auctionRows[0].current_bidder_id,
+                  name: auctionRows[0].current_bidder_name ?? "",
+                  ownerNumber: auctionRows[0].current_bidder_number ?? null,
+                }
+              : null,
+            winner: auctionRows[0].winner_id
+              ? {
+                  id: auctionRows[0].winner_id,
+                  name: auctionRows[0].winner_name ?? "",
+                  ownerNumber: auctionRows[0].winner_number ?? null,
+                }
+              : null,
+          }
+        : null,
     });
   } catch (err) {
     next(err);

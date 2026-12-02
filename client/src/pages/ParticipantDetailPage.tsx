@@ -19,7 +19,7 @@ import { useToast } from "../components/ui/Toast";
 
 export function ParticipantDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
+  const { user, socket } = useAuth();
   const { pushToast } = useToast();
 
   const [participant, setParticipant] = useState<ParticipantItem | null>(null);
@@ -58,6 +58,57 @@ export function ParticipantDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const onBid = (payload: {
+      auctionId: string;
+      currentBid: number;
+      currentBidderId: string;
+      currentBidderName: string;
+      currentBidderNumber: number | null;
+      endsAt: string | null;
+    }) => {
+      setAuction((prev) =>
+        prev && prev.id === payload.auctionId
+          ? {
+              ...prev,
+              currentBid: payload.currentBid,
+              endsAt: payload.endsAt,
+              currentBidder: {
+                id: payload.currentBidderId,
+                name: payload.currentBidderName,
+                ownerNumber: payload.currentBidderNumber,
+              },
+            }
+          : prev
+      );
+    };
+
+    const onRefresh = () => {
+      void load();
+    };
+
+    const onWallet = async (payload: { ownerId: string }) => {
+      if (user?.id === payload.ownerId && user?.role === "OWNER") {
+        const w = await api<{ wallet: OwnerWalletData }>("/api/wallet");
+        setWallet(w.wallet);
+      }
+    };
+
+    socket.on("auction:bid", onBid);
+    socket.on("auction:state", onRefresh);
+    socket.on("auction:closed", onRefresh);
+    socket.on("wallet:update", onWallet);
+
+    return () => {
+      socket.off("auction:bid", onBid);
+      socket.off("auction:state", onRefresh);
+      socket.off("auction:closed", onRefresh);
+      socket.off("wallet:update", onWallet);
+    };
+  }, [socket, load, user?.id, user?.role]);
 
   const handleSync = async () => {
     if (!id) return;
@@ -145,17 +196,29 @@ export function ParticipantDetailPage() {
         </div>
       </div>
 
-      {auction && auction.status === "LIVE" && user?.role === "OWNER" && (
+      {auction && (auction.status === "LIVE" || auction.status === "PAUSED") && user?.role === "OWNER" && (
         <div className="grid gap-4 rounded-[var(--radius-lg)] border border-[var(--color-near-black)] bg-[var(--bg-surface)] p-5 lg:grid-cols-2">
-          <div className="flex flex-col justify-between">
+          <div className="flex flex-col justify-between gap-4">
             <div>
-              <div className="text-xs text-[var(--text-muted)]">Live auction</div>
+              <div className="text-xs text-[var(--text-muted)]">
+                {auction.currentBidder ? "Current highest bid" : "Starting bid"}
+              </div>
               <div className="mt-1">
                 <Currency amount={auction.currentBid || auction.startingBid} size="xl" />
               </div>
+              {auction.currentBidder && (
+                <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Highest bidder:{" "}
+                  <strong className="font-medium text-[var(--text-primary)]">
+                    {auction.currentBidder.ownerNumber ? `#${auction.currentBidder.ownerNumber} ` : ""}
+                    {auction.currentBidder.name}
+                  </strong>
+                </div>
+              )}
             </div>
             <AuctionTimer
               endsAt={auction.endsAt}
+              previewEndsAt={auction.previewEndsAt}
               status={auction.status}
               pausedRemainingMs={auction.pausedRemainingMs}
             />
