@@ -413,6 +413,22 @@ export function AdminPage() {
                         Queue
                       </Button>
                     )}
+                    {(p.auctionStatus === "SOLD" || p.auctionStatus === "UNSOLD") && (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          actionCall(
+                            `/api/admin/participants/${p.id}/reauction`,
+                            {},
+                            p.auctionStatus === "SOLD"
+                              ? "Player re-queued & owner wallet refunded"
+                              : "Unsold player re-queued for rebid"
+                          )
+                        }
+                      >
+                        Rebid
+                      </Button>
+                    )}
                   </div>
                 ),
               },

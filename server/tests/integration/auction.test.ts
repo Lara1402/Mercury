@@ -785,5 +785,32 @@ describe("KAIZEN Auction Platform Integration Tests", () => {
     expect(settled[0].status).toBe("COMPLETED");
     expect(settled[0].winner_id).toBe(owner2Id);
     expect(settled[0].final_price).toBe(750);
+
+    // Rebid a SOLD participant: refunds owner2's wallet and queues a new SCHEDULED auction
+    const rebidSold = await request(app)
+      .post(`/api/admin/participants/${participantProfileId}/reauction`)
+      .set("Cookie", adminCookie);
+    expect(rebidSold.status).toBe(201);
+    expect(rebidSold.body.refundedOwnerId).toBe(owner2Id);
+    expect(rebidSold.body.refundedAmount).toBe(750);
+    expect(rebidSold.body.auction.status).toBe("SCHEDULED");
+
+    const w2After = await request(app).get("/api/wallet").set("Cookie", owner2Cookie);
+    expect(w2After.body.wallet.balance).toBe(5000);
+    expect(w2After.body.wallet.acquiredCount).toBe(0);
+
+    // Rebid an UNSOLD participant: resets to AVAILABLE and queues a SCHEDULED auction
+    await query("DELETE FROM auctions WHERE participant_id = $1 AND status = 'SCHEDULED'", [
+      participantProfileId,
+    ]);
+    await query("UPDATE participant_profiles SET auction_status = 'UNSOLD' WHERE id = $1", [
+      participantProfileId,
+    ]);
+    const rebidUnsold = await request(app)
+      .post(`/api/admin/participants/${participantProfileId}/reauction`)
+      .set("Cookie", adminCookie);
+    expect(rebidUnsold.status).toBe(201);
+    expect(rebidUnsold.body.refundedAmount).toBe(0);
+    expect(rebidUnsold.body.auction.status).toBe("SCHEDULED");
   });
 });
