@@ -304,4 +304,72 @@ describe("Task 9: Admin Data APIs (Users, Teams, Players, Audit Logs)", () => {
     expect(delPlayerRes.status).toBe(200);
     expect(delPlayerRes.body.ok).toBe(true);
   });
+
+  it("reorders queued auctions and adjusts live/paused auction timer", async () => {
+    const p1 = (
+      await request(app)
+        .post("/api/admin/participants")
+        .set("Cookie", adminCookie)
+        .send({ name: "Queue One", email: "q1@data.local", category: "ELITE", year: 1 })
+    ).body.profile.id as string;
+    const p2 = (
+      await request(app)
+        .post("/api/admin/participants")
+        .set("Cookie", adminCookie)
+        .send({ name: "Queue Two", email: "q2@data.local", category: "CHALLENGER", year: 2 })
+    ).body.profile.id as string;
+
+    const a1 = (
+      await request(app)
+        .post("/api/admin/auction/create")
+        .set("Cookie", adminCookie)
+        .send({ participantId: p1, queueOrder: 1 })
+    ).body.auction.id as string;
+    const a2 = (
+      await request(app)
+        .post("/api/admin/auction/create")
+        .set("Cookie", adminCookie)
+        .send({ participantId: p2, queueOrder: 2 })
+    ).body.auction.id as string;
+
+    // Move a2 up -> a2 should now have queue_order 1 and a1 queue_order 2
+    const reorderRes = await request(app)
+      .post("/api/admin/auction/reorder")
+      .set("Cookie", adminCookie)
+      .send({ auctionId: a2, direction: "UP" });
+    expect(reorderRes.status).toBe(200);
+    expect(reorderRes.body.moved).toBe(true);
+
+    const { rows: ordered } = await query<{ id: string; queue_order: number }>(
+      "SELECT id, queue_order FROM auctions WHERE id IN ($1, $2) ORDER BY queue_order ASC",
+      [a1, a2]
+    );
+    expect(ordered.map((r) => r.id)).toEqual([a2, a1]);
+
+    // Start a2, adjust timer, pause, adjust paused timer
+    const startRes = await request(app)
+      .post("/api/admin/auction/start")
+      .set("Cookie", adminCookie)
+      .send({ auctionId: a2 });
+    expect(startRes.status).toBe(200);
+
+    const liveTimerRes = await request(app)
+      .post("/api/admin/auction/timer")
+      .set("Cookie", adminCookie)
+      .send({ auctionId: a2, setSeconds: 25 });
+    expect(liveTimerRes.status).toBe(200);
+
+    const pauseRes = await request(app)
+      .post("/api/admin/auction/pause")
+      .set("Cookie", adminCookie)
+      .send({ auctionId: a2 });
+    expect(pauseRes.status).toBe(200);
+
+    const pausedTimerRes = await request(app)
+      .post("/api/admin/auction/timer")
+      .set("Cookie", adminCookie)
+      .send({ auctionId: a2, addSeconds: 15 });
+    expect(pausedTimerRes.status).toBe(200);
+    expect(pausedTimerRes.body.auction.paused_remaining_ms).toBeGreaterThanOrEqual(20000);
+  });
 });

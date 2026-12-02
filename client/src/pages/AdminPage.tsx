@@ -64,6 +64,8 @@ export function AdminPage() {
   const [participantStatus, setParticipantStatus] = useState("");
   const [participantCategory, setParticipantCategory] = useState("");
   const [participantYear, setParticipantYear] = useState("");
+  const [timerInput, setTimerInput] = useState("15");
+  const [durationSetting, setDurationSetting] = useState("10");
 
   const [ownerToRemove, setOwnerToRemove] = useState<OwnerSummary | null>(null);
   const [editingPlayer, setEditingPlayer] = useState<{
@@ -127,6 +129,7 @@ export function AdminPage() {
         api<{ items: AuditItem[] }>("/api/admin/audit-logs?limit=50"),
       ]);
       setOverview(ov);
+      setDurationSetting(String(ov.eventSettings.auctionDurationSeconds));
       setAuctions(au.auctions);
       setOwners(ow.items);
       const nextNum = ow.items.reduce((max, o) => Math.max(max, o.ownerNumber ?? 0), 0) + 1;
@@ -335,7 +338,7 @@ export function AdminPage() {
             Event phase: <strong className="text-[var(--text-primary)]">{overview.eventSettings.eventStatus}</strong>
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => actionCall("/api/admin/auction/start", {}, "Auction started")}>
             Start next
           </Button>
@@ -345,9 +348,43 @@ export function AdminPage() {
           <Button variant="secondary" size="sm" onClick={() => actionCall("/api/admin/auction/resume", {}, "Auction resumed")}>
             Resume
           </Button>
+          <Button variant="secondary" size="sm" onClick={() => actionCall("/api/admin/auction/next", {}, "Advanced to next queued player")}>
+            Next in queue
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => actionCall("/api/admin/auction/close", {}, "Auction closed")}>
             Close active
           </Button>
+          <div className="flex items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1">
+            <Button size="sm" variant="secondary" onClick={() => actionCall("/api/admin/auction/timer", { addSeconds: 10 }, "Added +10s to timer")}>
+              +10s
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => actionCall("/api/admin/auction/timer", { addSeconds: 30 }, "Added +30s to timer")}>
+              +30s
+            </Button>
+            <input
+              type="number"
+              min={3}
+              max={600}
+              aria-label="Set active timer seconds"
+              value={timerInput}
+              onChange={(e) => setTimerInput(e.target.value)}
+              className="h-8 w-14 rounded-[var(--radius-sm)] border border-[var(--border-hairline)] px-2 font-mono text-xs"
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const sec = Number(timerInput);
+                if (!Number.isFinite(sec) || sec < 3) {
+                  pushToast("Enter at least 3 seconds", "error");
+                  return;
+                }
+                void actionCall("/api/admin/auction/timer", { setSeconds: Math.round(sec) }, `Timer set to ${Math.round(sec)}s`);
+              }}
+            >
+              Set timer
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -373,56 +410,81 @@ export function AdminPage() {
         </div>
       )}
 
-      {tab === "auctions" && (
-        <DataTable
-          rows={auctions}
-          rowKey={(a) => a.id}
-          columns={[
-            { key: "order", header: "#", render: (a) => <span className="font-mono text-xs">{a.queueOrder}</span> },
-            { key: "player", header: "Participant", render: (a) => `${a.participant.participantId} · ${a.participant.displayName}` },
-            { key: "status", header: "Status", render: (a) => <Badge tone={a.status === "LIVE" ? "solid" : "default"}>{a.status}</Badge> },
-            { key: "bid", header: "Current / Final", align: "right", render: (a) => <Currency amount={a.finalPrice ?? (a.currentBid || a.startingBid)} size="sm" /> },
-            {
-              key: "actions",
-              header: "Controls",
-              align: "right",
-              render: (a) => (
-                <div className="flex justify-end gap-2">
-                  {(a.status === "SCHEDULED" || a.status === "CREATED") && (
-                    <Button size="sm" onClick={() => actionCall("/api/admin/auction/start", { auctionId: a.id }, "Auction started")}>
-                      Start
-                    </Button>
-                  )}
-                  {(a.status === "LIVE" || a.status === "PAUSED") && (
-                    <>
-                      <Button size="sm" variant="secondary" onClick={() => actionCall("/api/admin/auction/close", { auctionId: a.id }, "Auction settled")}>
-                        Close
+      {tab === "auctions" && (() => {
+        const queuedList = auctions.filter((a) => a.status === "SCHEDULED" || a.status === "CREATED");
+        return (
+          <DataTable
+            rows={auctions}
+            rowKey={(a) => a.id}
+            columns={[
+              { key: "order", header: "#", render: (a) => <span className="font-mono text-xs">{a.queueOrder}</span> },
+              { key: "player", header: "Participant", render: (a) => `${a.participant.participantId} · ${a.participant.displayName}` },
+              { key: "status", header: "Status", render: (a) => <Badge tone={a.status === "LIVE" ? "solid" : "default"}>{a.status}</Badge> },
+              { key: "bid", header: "Current / Final", align: "right", render: (a) => <Currency amount={a.finalPrice ?? (a.currentBid || a.startingBid)} size="sm" /> },
+              {
+                key: "actions",
+                header: "Controls",
+                align: "right",
+                render: (a) => {
+                  const isQueued = a.status === "SCHEDULED" || a.status === "CREATED";
+                  const qIdx = isQueued ? queuedList.findIndex((q) => q.id === a.id) : -1;
+                  return (
+                    <div className="flex justify-end gap-2">
+                      {isQueued && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={qIdx <= 0}
+                            onClick={() => actionCall("/api/admin/auction/reorder", { auctionId: a.id, direction: "UP" }, "Moved up in queue")}
+                          >
+                            ↑
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={qIdx === -1 || qIdx >= queuedList.length - 1}
+                            onClick={() => actionCall("/api/admin/auction/reorder", { auctionId: a.id, direction: "DOWN" }, "Moved down in queue")}
+                          >
+                            ↓
+                          </Button>
+                          <Button size="sm" onClick={() => actionCall("/api/admin/auction/start", { auctionId: a.id }, "Auction started")}>
+                            Start
+                          </Button>
+                        </>
+                      )}
+                      {(a.status === "LIVE" || a.status === "PAUSED") && (
+                        <>
+                          <Button size="sm" variant="secondary" onClick={() => actionCall("/api/admin/auction/close", { auctionId: a.id }, "Auction settled")}>
+                            Close
+                          </Button>
+                          <Button size="sm" variant="danger" onClick={() => actionCall("/api/admin/auction/cancel", { auctionId: a.id }, "Auction cancelled")}>
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          void deleteAuction(
+                            a.id,
+                            isQueued
+                              ? "Removed from auction queue"
+                              : "Auction deleted — player is AVAILABLE for re-auction"
+                          )
+                        }
+                      >
+                        {isQueued ? "Unqueue" : "Delete / Re-auction"}
                       </Button>
-                      <Button size="sm" variant="danger" onClick={() => actionCall("/api/admin/auction/cancel", { auctionId: a.id }, "Auction cancelled")}>
-                        Cancel
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      void deleteAuction(
-                        a.id,
-                        a.status === "SCHEDULED" || a.status === "CREATED"
-                          ? "Removed from auction queue"
-                          : "Auction deleted — player is AVAILABLE for re-auction"
-                      )
-                    }
-                  >
-                    {a.status === "SCHEDULED" || a.status === "CREATED" ? "Unqueue" : "Delete / Re-auction"}
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
-      )}
+                    </div>
+                  );
+                },
+              },
+            ]}
+          />
+        );
+      })()}
 
       {tab === "participants" && (
         <div className="space-y-6">
@@ -876,6 +938,41 @@ export function AdminPage() {
                   {phase}
                 </Button>
               ))}
+            </div>
+          </div>
+
+          <div className="border-t border-[var(--border-hairline)] pt-5">
+            <h2 className="text-sm font-medium">Auction countdown timer</h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Default post-bid countdown duration (seconds) for queued auctions.
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="number"
+                min={5}
+                max={300}
+                aria-label="Default auction countdown seconds"
+                value={durationSetting}
+                onChange={(e) => setDurationSetting(e.target.value)}
+                className="h-9 w-24 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 font-mono text-sm"
+              />
+              <Button
+                size="sm"
+                onClick={() => {
+                  const sec = Number(durationSetting);
+                  if (!Number.isFinite(sec) || sec < 5) {
+                    pushToast("Enter at least 5 seconds", "error");
+                    return;
+                  }
+                  void actionCall(
+                    "/api/admin/event-settings",
+                    { auctionDurationSeconds: Math.round(sec) },
+                    `Default auction timer set to ${Math.round(sec)}s`
+                  );
+                }}
+              >
+                Save timer
+              </Button>
             </div>
           </div>
 

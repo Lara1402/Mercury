@@ -18,9 +18,11 @@ import { Currency } from "../components/ui/Currency";
 import { ChartCard } from "../components/ui/ChartCard";
 import { RatingGraph } from "../components/ui/RatingGraph";
 import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
 import { LoadingState } from "../components/ui/LoadingState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { EmptyState } from "../components/ui/EmptyState";
+import { useToast } from "../components/ui/Toast";
 import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 
 interface ActivityEvent {
@@ -31,6 +33,7 @@ interface ActivityEvent {
 
 export function AuctionGroundPage() {
   const { user, socket } = useAuth();
+  const { pushToast } = useToast();
   const [auctions, setAuctions] = useState<AuctionItem[]>([]);
   const [liveAuction, setLiveAuction] = useState<AuctionItem | null>(null);
   const [liveStats, setLiveStats] = useState<PlatformStat[]>([]);
@@ -40,6 +43,21 @@ export function AuctionGroundPage() {
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [timerSeconds, setTimerSeconds] = useState("15");
+  const [adminBusy, setAdminBusy] = useState(false);
+
+  const runAdminAction = async (path: string, body: Record<string, unknown>, msg: string) => {
+    setAdminBusy(true);
+    try {
+      await api(path, { method: "POST", body: JSON.stringify(body) });
+      pushToast(msg, "success");
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Action failed", "error");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoadError("");
@@ -175,16 +193,114 @@ export function AuctionGroundPage() {
   const cc = liveStats.find((s) => s.platform === "CODECHEF");
   const totalSolved = liveStats.reduce((sum, s) => sum + (s.totalSolved ?? 0), 0);
 
+  const queuedAuctions = auctions.filter((a) => a.status === "SCHEDULED" || a.status === "CREATED");
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-medium tracking-tight">Live Auction Ground</h1>
           <p className="text-xs text-[var(--text-muted)]">
             Real-time server-authoritative bidding arena
           </p>
         </div>
-        {liveAuction && <AuctionStatusBadge status={liveAuction.status} />}
+        <div className="flex flex-wrap items-center gap-2">
+          {liveAuction && <AuctionStatusBadge status={liveAuction.status} />}
+          {user?.role === "ADMIN" && (
+            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+              {liveAuction?.status === "LIVE" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={adminBusy}
+                  onClick={() => void runAdminAction("/api/admin/auction/pause", { auctionId: liveAuction.id }, "Auction paused")}
+                >
+                  Pause
+                </Button>
+              )}
+              {liveAuction?.status === "PAUSED" && (
+                <Button
+                  size="sm"
+                  disabled={adminBusy}
+                  onClick={() => void runAdminAction("/api/admin/auction/resume", { auctionId: liveAuction.id }, "Auction resumed")}
+                >
+                  Resume
+                </Button>
+              )}
+              {liveAuction && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={adminBusy}
+                    onClick={() =>
+                      void runAdminAction("/api/admin/auction/timer", { auctionId: liveAuction.id, addSeconds: 10 }, "Added +10s to timer")
+                    }
+                  >
+                    +10s
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={adminBusy}
+                    onClick={() =>
+                      void runAdminAction("/api/admin/auction/timer", { auctionId: liveAuction.id, addSeconds: 30 }, "Added +30s to timer")
+                    }
+                  >
+                    +30s
+                  </Button>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={3}
+                      max={600}
+                      aria-label="Timer seconds"
+                      value={timerSeconds}
+                      onChange={(e) => setTimerSeconds(e.target.value)}
+                      className="h-8 w-16 rounded-[var(--radius-sm)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 font-mono text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={adminBusy}
+                      onClick={() => {
+                        const sec = Number(timerSeconds);
+                        if (!Number.isFinite(sec) || sec < 3) {
+                          pushToast("Enter at least 3 seconds", "error");
+                          return;
+                        }
+                        void runAdminAction(
+                          "/api/admin/auction/timer",
+                          { auctionId: liveAuction.id, setSeconds: Math.round(sec) },
+                          `Timer set to ${Math.round(sec)}s`
+                        );
+                      }}
+                    >
+                      Set timer
+                    </Button>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={adminBusy}
+                    onClick={() => void runAdminAction("/api/admin/auction/next", {}, "Advanced to next queued player")}
+                  >
+                    Next in queue
+                  </Button>
+                </>
+              )}
+              {!liveAuction && queuedAuctions.length > 0 && (
+                <Button
+                  size="sm"
+                  disabled={adminBusy}
+                  onClick={() => void runAdminAction("/api/admin/auction/start", {}, "Started next auction in queue")}
+                >
+                  Start next ({queuedAuctions.length})
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -345,17 +461,49 @@ export function AuctionGroundPage() {
               Auction queue ({auctions.length})
             </div>
             <div className="max-h-60 divide-y divide-[var(--border-hairline)] overflow-y-auto">
-              {auctions.map((a) => (
-                <div key={a.id} className="flex items-center justify-between px-4 py-2 text-xs">
-                  <div className="min-w-0 truncate">
-                    <span className="font-mono text-[var(--text-muted)] mr-1.5">
-                      {a.participant.participantId}
-                    </span>
-                    <span className="text-[var(--text-primary)]">{a.participant.displayName}</span>
+              {auctions.map((a) => {
+                const isQueued = a.status === "SCHEDULED" || a.status === "CREATED";
+                const qIndex = isQueued ? queuedAuctions.findIndex((q) => q.id === a.id) : -1;
+                return (
+                  <div key={a.id} className="flex items-center justify-between gap-2 px-4 py-2 text-xs">
+                    <div className="min-w-0 truncate">
+                      <span className="mr-1.5 font-mono text-[var(--text-muted)]">
+                        {a.participant.participantId}
+                      </span>
+                      <span className="text-[var(--text-primary)]">{a.participant.displayName}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {user?.role === "ADMIN" && isQueued && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={adminBusy || qIndex <= 0}
+                            aria-label={`Move ${a.participant.displayName} up in queue`}
+                            onClick={() =>
+                              void runAdminAction("/api/admin/auction/reorder", { auctionId: a.id, direction: "UP" }, "Moved up in queue")
+                            }
+                            className="rounded border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-secondary)] disabled:opacity-30"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={adminBusy || qIndex === -1 || qIndex >= queuedAuctions.length - 1}
+                            aria-label={`Move ${a.participant.displayName} down in queue`}
+                            onClick={() =>
+                              void runAdminAction("/api/admin/auction/reorder", { auctionId: a.id, direction: "DOWN" }, "Moved down in queue")
+                            }
+                            className="rounded border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-secondary)] disabled:opacity-30"
+                          >
+                            ↓
+                          </button>
+                        </>
+                      )}
+                      <Badge tone={a.status === "LIVE" ? "solid" : "default"}>{a.status}</Badge>
+                    </div>
                   </div>
-                  <Badge tone={a.status === "LIVE" ? "solid" : "default"}>{a.status}</Badge>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

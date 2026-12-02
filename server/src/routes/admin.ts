@@ -908,6 +908,153 @@ router.post("/auction/resume", requireRole("ADMIN", "OWNER"), async (req: Authen
   }
 });
 
+const reorderSchema = z.object({
+  auctionId: z.string().min(1),
+  direction: z.enum(["UP", "DOWN"]),
+});
+
+router.post("/auction/reorder", requireAdmin, validateBody(reorderSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { auctionId, direction } = req.body as z.infer<typeof reorderSchema>;
+    const result = await withTransaction(async (tx) => {
+      const { rows: queued } = await tx.query<{ id: string; queue_order: number }>(
+        "SELECT id, queue_order FROM auctions WHERE status IN ('CREATED', 'SCHEDULED') ORDER BY queue_order ASC, created_at ASC FOR UPDATE"
+      );
+      const idx = queued.findIndex((a) => a.id === auctionId);
+      if (idx === -1) throw new AppError("Queued auction not found", 404);
+
+      const targetIdx = direction === "UP" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= queued.length) {
+        return { moved: false };
+      }
+
+      // Normalize queue_order sequentially first so swaps are always distinct and deterministic
+      const reordered = [...queued];
+      const [item] = reordered.splice(idx, 1);
+      reordered.splice(targetIdx, 0, item);
+
+      for (let i = 0; i < reordered.length; i++) {
+        await tx.query("UPDATE auctions SET queue_order = $1, updated_at = NOW() WHERE id = $2", [
+          i + 1,
+          reordered[i].id,
+        ]);
+      }
+
+      return { moved: true };
+    });
+
+    if (result.moved) {
+      await recordAudit("AUCTION_QUEUE_REORDERED", req.user!.id, "Auction", auctionId, { direction });
+      emitAuctionEvent("auction:state", { action: "QUEUE_REORDERED" });
+    }
+    res.json({ ok: true, moved: result.moved });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const timerAdjustSchema = z.object({
+  auctionId: z.string().optional(),
+  addSeconds: z.number().int().min(-300).max(600).optional(),
+  setSeconds: z.number().int().min(3).max(600).optional(),
+});
+
+router.post("/auction/timer", requireAdmin, validateBody(timerAdjustSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { auctionId, addSeconds, setSeconds } = req.body as z.infer<typeof timerAdjustSchema>;
+    if (addSeconds === undefined && setSeconds === undefined) {
+      throw new AppError("Either addSeconds or setSeconds is required", 400);
+    }
+
+    const updated = await withTransaction(async (tx) => {
+      const { rows } = auctionId
+        ? await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+            "SELECT * FROM auctions WHERE id = $1 FOR UPDATE",
+            [auctionId]
+          )
+        : await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+            "SELECT * FROM auctions WHERE status IN ('LIVE', 'PAUSED') ORDER BY queue_order ASC LIMIT 1 FOR UPDATE"
+          );
+
+      const auction = rows[0];
+      if (!auction || (auction.status !== "LIVE" && auction.status !== "PAUSED")) {
+        throw new AppError("No active LIVE or PAUSED auction found", 404);
+      }
+
+      const nowMs = Date.now();
+
+      if (auction.status === "PAUSED") {
+        const currentRemaining = auction.paused_remaining_ms ?? 0;
+        const nextRemainingMs =
+          setSeconds !== undefined
+            ? setSeconds * 1000
+            : Math.max(3000, currentRemaining + (addSeconds ?? 0) * 1000);
+        const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+          "UPDATE auctions SET paused_remaining_ms = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+          [nextRemainingMs, auction.id]
+        );
+        return uRows[0];
+      }
+
+      // LIVE auction
+      const inBiddingCountdown = Boolean(auction.ends_at);
+      const inPreview =
+        !inBiddingCountdown &&
+        Boolean(auction.preview_ends_at) &&
+        new Date(auction.preview_ends_at!).getTime() > nowMs;
+
+      if (inPreview) {
+        const baseMs = new Date(auction.preview_ends_at!).getTime();
+        const nextPreviewMs =
+          setSeconds !== undefined
+            ? nowMs + setSeconds * 1000
+            : Math.max(nowMs + 3000, baseMs + (addSeconds ?? 0) * 1000);
+        const nextPreviewIso = new Date(nextPreviewMs).toISOString();
+        const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+          "UPDATE auctions SET preview_ends_at = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+          [nextPreviewIso, auction.id]
+        );
+        return uRows[0];
+      }
+
+      // Active bidding countdown (or open bidding before first bid)
+      const baseMs = auction.ends_at ? Math.max(nowMs, new Date(auction.ends_at).getTime()) : nowMs;
+      const nextEndsMs =
+        setSeconds !== undefined
+          ? nowMs + setSeconds * 1000
+          : Math.max(nowMs + 3000, baseMs + (addSeconds ?? 0) * 1000);
+      const nextEndsIso = new Date(nextEndsMs).toISOString();
+      const { rows: uRows } = await tx.query<AuctionRow & { preview_ends_at?: string | null }>(
+        "UPDATE auctions SET ends_at = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+        [nextEndsIso, auction.id]
+      );
+      return uRows[0];
+    });
+
+    await recordAudit("AUCTION_TIMER_UPDATED", req.user!.id, "Auction", updated.id, {
+      addSeconds,
+      setSeconds,
+    });
+    emitAuctionEvent("auction:state", {
+      auctionId: updated.id,
+      status: updated.status,
+      previewEndsAt: updated.preview_ends_at ?? null,
+      endsAt: updated.ends_at ?? null,
+      pausedRemainingMs: updated.paused_remaining_ms ?? null,
+    });
+    emitAuctionEvent("activity:event", {
+      type: "AUCTION_TIMER_UPDATED",
+      message: "Auction timer adjusted by admin",
+      auctionId: updated.id,
+      timestamp: new Date().toISOString(),
+    });
+
+    res.json({ auction: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/auction/close", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
     const auctionId = req.body?.auctionId as string | undefined;
