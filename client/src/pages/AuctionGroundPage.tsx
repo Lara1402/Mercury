@@ -103,7 +103,15 @@ export function AuctionGroundPage() {
             }
           : prev
       );
-      setBids((prev) => [payload.bid, ...prev.filter((b) => b.id !== payload.bid.id)].slice(0, 50));
+      const normalizedBid: BidItem = {
+        ...payload.bid,
+        owner: payload.bid.owner ?? {
+          id: payload.currentBidderId,
+          name: payload.currentBidderName,
+          ownerNumber: payload.currentBidderNumber,
+        },
+      };
+      setBids((prev) => [normalizedBid, ...prev.filter((b) => b.id !== normalizedBid.id)].slice(0, 50));
     };
 
     const onState = () => {

@@ -13,8 +13,8 @@ export function BidHistory({ bids }: { bids: BidItem[] }) {
         <div key={b.id} className="flex items-center justify-between px-4 py-3 text-sm">
           <div>
             <div className="font-medium text-[var(--text-primary)]">
-              {b.owner.ownerNumber ? `#${b.owner.ownerNumber} ` : ""}
-              {b.owner.name}
+              {b.owner?.ownerNumber ? `#${b.owner.ownerNumber} ` : ""}
+              {b.owner?.name ?? "Owner"}
             </div>
             <div className="font-mono text-xs text-[var(--text-muted)]">
               {new Date(b.timestamp).toLocaleTimeString()}
