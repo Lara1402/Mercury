@@ -308,6 +308,125 @@ router.post(
   }
 );
 
+router.post("/participants/:id/reauction", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const participantId = String(req.params.id ?? "");
+    const settings = await getEventSettings();
+
+    const result = await withTransaction(async (tx) => {
+      const { rows: pRows } = await tx.query<{
+        id: string;
+        participant_id: string;
+        auction_status: string;
+        owner_id: string | null;
+        acquired_price: number;
+        base_price: number | null;
+      }>(
+        "SELECT id, participant_id, auction_status, owner_id, acquired_price, base_price FROM participant_profiles WHERE id = $1 FOR UPDATE",
+        [participantId]
+      );
+      const participant = pRows[0];
+      if (!participant) throw new AppError("Participant not found", 404);
+      if (participant.auction_status === "LIVE") {
+        throw new AppError("Cannot rebid a LIVE participant; pause or close the live auction first", 409);
+      }
+
+      let refundedOwnerId: string | null = null;
+      let refundedAmount = 0;
+
+      if (participant.auction_status === "SOLD" && participant.owner_id && participant.acquired_price > 0) {
+        const wRes = await tx.query<{ balance: number; reserved_balance: number }>(
+          `UPDATE owner_wallets
+           SET balance = balance + $1,
+               total_spent = GREATEST(0, total_spent - $1),
+               acquired_count = GREATEST(0, acquired_count - 1),
+               updated_at = NOW()
+           WHERE owner_id = $2
+           RETURNING balance, reserved_balance`,
+          [participant.acquired_price, participant.owner_id]
+        );
+        const w = wRes.rows[0];
+        if (w) {
+          refundedOwnerId = participant.owner_id;
+          refundedAmount = participant.acquired_price;
+          await tx.query(
+            `INSERT INTO wallet_transactions (
+               owner_id, type, amount, previous_balance, new_balance, previous_reserved, new_reserved,
+               participant_id, actor_id, reason, status
+             ) VALUES ($1, 'REFUND', $2, $3, $4, $5, $5, $6, $7, 'Player returned for re-auction', 'COMPLETED')`,
+            [
+              participant.owner_id,
+              participant.acquired_price,
+              w.balance - participant.acquired_price,
+              w.balance,
+              w.reserved_balance,
+              participant.id,
+              req.user!.id,
+            ]
+          );
+        }
+      }
+
+      await tx.query(
+        `UPDATE participant_profiles
+         SET auction_status = 'AVAILABLE', owner_id = NULL, acquired_price = 0, updated_at = NOW()
+         WHERE id = $1`,
+        [participant.id]
+      );
+
+      const { rows: existingActive } = await tx.query<AuctionRow>(
+        "SELECT * FROM auctions WHERE participant_id = $1 AND status IN ('CREATED', 'SCHEDULED', 'LIVE', 'PAUSED') LIMIT 1",
+        [participant.id]
+      );
+
+      let queuedAuction = existingActive[0] ?? null;
+      if (!queuedAuction) {
+        const maxQ = await tx.query<{ max_q: number }>(
+          "SELECT COALESCE(MAX(queue_order), 0)::int AS max_q FROM auctions"
+        );
+        const nextOrder = (maxQ.rows[0]?.max_q ?? 0) + 1;
+        const startingBid = participant.base_price ?? settings.defaultStartingBid;
+        const ins = await tx.query<AuctionRow>(
+          `INSERT INTO auctions (participant_id, status, starting_bid, current_bid, minimum_increment, duration_seconds, queue_order)
+           VALUES ($1, 'SCHEDULED', $2, 0, $3, $4, $5)
+           RETURNING *`,
+          [
+            participant.id,
+            startingBid,
+            settings.minimumIncrement,
+            settings.auctionDurationSeconds,
+            nextOrder,
+          ]
+        );
+        queuedAuction = ins.rows[0];
+      }
+
+      return { participant, refundedOwnerId, refundedAmount, queuedAuction };
+    });
+
+    await recordAudit("PARTICIPANT_REAUCTION_QUEUED", req.user!.id, "ParticipantProfile", participantId, {
+      previousStatus: result.participant.auction_status,
+      refundedOwnerId: result.refundedOwnerId,
+      refundedAmount: result.refundedAmount,
+      auctionId: result.queuedAuction?.id ?? null,
+    });
+    if (result.refundedOwnerId) {
+      emitAuctionEvent("wallet:update", { ownerId: result.refundedOwnerId });
+    }
+    emitAuctionEvent("leaderboard:update", {});
+    emitAuctionEvent("auction:state", { auctionId: result.queuedAuction?.id, status: "SCHEDULED" });
+
+    res.status(201).json({
+      ok: true,
+      refundedOwnerId: result.refundedOwnerId,
+      refundedAmount: result.refundedAmount,
+      auction: result.queuedAuction,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 const createAuctionSchema = z.object({
   participantId: z.string(),
   startingBid: z.number().int().min(0).optional(),
@@ -673,6 +792,13 @@ router.delete("/auction/:auctionId", requireAdmin, async (req: AuthenticatedRequ
       participantId: deleted.participant_id,
       previousStatus: deleted.status,
     });
+    if (deleted.winner_id) {
+      emitAuctionEvent("wallet:update", { ownerId: deleted.winner_id });
+    } else if (deleted.current_bidder_id) {
+      emitAuctionEvent("wallet:update", { ownerId: deleted.current_bidder_id });
+    }
+    emitAuctionEvent("leaderboard:update", {});
+    emitAuctionEvent("auction:state", { auctionId, status: "CANCELLED" });
 
     res.json({ ok: true, participantId: deleted.participant_id });
   } catch (err) {

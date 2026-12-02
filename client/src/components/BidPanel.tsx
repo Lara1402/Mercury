@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AuctionItem, OwnerWalletData } from "../lib/types";
 import { getRequiredBidIncrement } from "../lib/auctionRules";
 import { api, ApiError } from "../lib/api";
@@ -21,10 +21,27 @@ export function BidPanel({ auction, wallet, onBidSuccess }: BidPanelProps) {
       : auction.currentBid + requiredIncrement;
 
   const [submitting, setSubmitting] = useState(false);
-  const inPreview =
+  const [inPreview, setInPreview] = useState<boolean>(() =>
     auction.status === "LIVE" &&
     !auction.endsAt &&
-    Boolean(auction.previewEndsAt && new Date(auction.previewEndsAt).getTime() > Date.now());
+    Boolean(auction.previewEndsAt && new Date(auction.previewEndsAt).getTime() > Date.now())
+  );
+
+  useEffect(() => {
+    if (auction.status !== "LIVE" || auction.endsAt || !auction.previewEndsAt) {
+      setInPreview(false);
+      return;
+    }
+    const remainingMs = new Date(auction.previewEndsAt).getTime() - Date.now();
+    if (remainingMs <= 0) {
+      setInPreview(false);
+      return;
+    }
+    setInPreview(true);
+    const timer = setTimeout(() => setInPreview(false), remainingMs + 50);
+    return () => clearTimeout(timer);
+  }, [auction.status, auction.endsAt, auction.previewEndsAt]);
+
   const isLive = auction.status === "LIVE" && !inPreview;
   const available = wallet?.availableBalance ?? 0;
 
