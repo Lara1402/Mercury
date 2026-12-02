@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
-import { useParams } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { AuctionItem, OwnerWalletData, ParticipantItem, PlatformStat } from "../lib/types";
@@ -134,6 +134,16 @@ export function ParticipantDetailPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <Link
+          to="/auction"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--color-border-grey)] bg-[var(--color-white)] px-3 text-xs font-medium text-[var(--color-near-black)] transition-colors hover:bg-[var(--color-light-grey)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-near-black)]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span>Back to Auction</span>
+        </Link>
+      </div>
+
       <ParticipantHeader participant={participant} />
 
       <div className="flex items-center justify-between">
