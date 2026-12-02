@@ -75,7 +75,7 @@ const createOwnerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().toLowerCase(),
   password: z.string().min(8).max(128),
-  ownerNumber: z.number().int().min(1).max(10),
+  ownerNumber: z.number().int().min(1),
   initialBalance: z.number().int().min(0).optional(),
 });
 
@@ -103,6 +103,7 @@ router.post("/owners", requireAdmin, validateBody(createOwnerSchema), async (req
       initialKP,
     });
 
+    emitAuctionEvent("leaderboard:update", {});
     res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -153,6 +154,61 @@ router.patch("/owners/:id", requireAdmin, validateBody(adjustOwnerSchema), async
   }
 });
 
+router.delete("/owners/:id", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const ownerId = String(req.params.id ?? "");
+    if (!ownerId) throw new AppError("Owner id is required", 400);
+
+    const removed = await withTransaction(async (tx) => {
+      const { rows } = await tx.query<{
+        id: string;
+        name: string;
+        email: string;
+        owner_number: number | null;
+      }>("SELECT id, name, email, owner_number FROM users WHERE id = $1 AND role = 'OWNER' FOR UPDATE", [ownerId]);
+      const owner = rows[0];
+      if (!owner) throw new AppError("Owner not found", 404);
+
+      const { rows: liveLeading } = await tx.query<{ id: string }>(
+        "SELECT id FROM auctions WHERE status IN ('LIVE', 'PAUSED') AND current_bidder_id = $1 LIMIT 1",
+        [ownerId]
+      );
+      if (liveLeading.length > 0) {
+        throw new AppError(
+          "Cannot remove an owner who currently holds the highest bid on a live or paused auction",
+          409
+        );
+      }
+
+      await tx.query(
+        `UPDATE participant_profiles
+         SET auction_status = 'AVAILABLE', owner_id = NULL, acquired_price = 0, updated_at = NOW()
+         WHERE owner_id = $1`,
+        [ownerId]
+      );
+      await tx.query("UPDATE auctions SET winner_id = NULL WHERE winner_id = $1", [ownerId]);
+      await tx.query("DELETE FROM owner_invites WHERE claimed_user_id = $1 OR LOWER(email) = LOWER($2)", [
+        ownerId,
+        owner.email,
+      ]);
+      await tx.query("DELETE FROM users WHERE id = $1", [ownerId]);
+
+      return owner;
+    });
+
+    await recordAudit("OWNER_REMOVED", req.user!.id, "User", ownerId, {
+      name: removed.name,
+      email: removed.email,
+      ownerNumber: removed.owner_number,
+    });
+    emitAuctionEvent("leaderboard:update", {});
+    emitAuctionEvent("auction:state", {});
+    res.json({ ok: true, id: ownerId });
+  } catch (err) {
+    next(err);
+  }
+});
+
 const createParticipantSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().toLowerCase(),
@@ -165,6 +221,7 @@ const createParticipantSchema = z.object({
   githubUsername: z.string().trim().max(200).optional().default(""),
   year: z.number().int().min(1).max(4).optional().nullable(),
   category: z.enum(["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"]).optional().default("RISING_STAR"),
+  basePrice: z.number().int().min(0).optional(),
   profileVerified: z.boolean().optional().default(true),
 });
 
@@ -176,7 +233,7 @@ router.post(
     try {
       const body = req.body as z.infer<typeof createParticipantSchema>;
       const passwordHash = await bcrypt.hash(body.password, 10);
-      const basePrice = getBasePriceForCategory(body.category);
+      const basePrice = body.basePrice ?? getBasePriceForCategory(body.category);
       const cfHandle = normalizePlatformHandle(body.codeforcesHandle, "codeforces");
       const ccHandle = normalizePlatformHandle(body.codechefHandle, "codechef");
       const lcHandle = normalizePlatformHandle(body.leetcodeHandle, "leetcode");
@@ -190,10 +247,10 @@ router.post(
            VALUES ($1, $2, $3, 'PARTICIPANT', TRUE) RETURNING id`,
           [body.name, body.email, passwordHash]
         );
-        const countRes = await tx.query<{ count: string }>(
-          "SELECT COUNT(*)::text AS count FROM participant_profiles"
+        const maxRes = await tx.query<{ max_num: number }>(
+          "SELECT COALESCE(MAX(CAST(SUBSTRING(participant_id FROM '([0-9]+)$') AS INT)), 0)::int AS max_num FROM participant_profiles WHERE participant_id ~ '[0-9]+$'"
         );
-        const participantId = `KZ-${String(Number(countRes.rows[0]?.count ?? 0) + 1).padStart(3, "0")}`;
+        const participantId = `KZ-${String(Number(maxRes.rows[0]?.max_num ?? 0) + 1).padStart(3, "0")}`;
 
         const profRes = await tx.query(
           `INSERT INTO participant_profiles (
@@ -229,6 +286,193 @@ router.post(
     }
   }
 );
+
+const updateParticipantSchema = z.object({
+  displayName: z.string().trim().min(2).max(100).optional(),
+  codeforcesHandle: z.string().trim().max(200).optional(),
+  codechefHandle: z.string().trim().max(200).optional(),
+  leetcodeHandle: z.string().trim().max(200).optional(),
+  hackerrankHandle: z.string().trim().max(200).optional(),
+  gfgHandle: z.string().trim().max(200).optional(),
+  githubUsername: z.string().trim().max(200).optional(),
+  year: z.number().int().min(1).max(4).nullable().optional(),
+  category: z.enum(["MARQUEE", "ELITE", "CHALLENGER", "RISING_STAR"]).optional(),
+  basePrice: z.number().int().min(0).optional(),
+  profileVerified: z.boolean().optional(),
+});
+
+router.patch(
+  "/participants/:id",
+  requireAdmin,
+  validateBody(updateParticipantSchema),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const participantId = String(req.params.id ?? "");
+      const body = req.body as z.infer<typeof updateParticipantSchema>;
+
+      const updated = await withTransaction(async (tx) => {
+        const { rows } = await tx.query<{
+          id: string;
+          user_id: string;
+          participant_id: string;
+          display_name: string;
+          codeforces_handle: string;
+          codechef_handle: string;
+          leetcode_handle: string;
+          hackerrank_handle: string;
+          gfg_handle: string;
+          github_username: string;
+          year: number | null;
+          category: "MARQUEE" | "ELITE" | "CHALLENGER" | "RISING_STAR";
+          base_price: number;
+          profile_verified: boolean;
+        }>("SELECT * FROM participant_profiles WHERE id = $1 FOR UPDATE", [participantId]);
+        const existing = rows[0];
+        if (!existing) throw new AppError("Participant not found", 404);
+
+        const nextCategory = body.category ?? existing.category;
+        const nextBasePrice =
+          body.basePrice !== undefined
+            ? body.basePrice
+            : body.category !== undefined
+            ? getBasePriceForCategory(body.category)
+            : existing.base_price;
+        const nextName = body.displayName ?? existing.display_name;
+        const nextYear = body.year !== undefined ? body.year : existing.year;
+        const nextVerified = body.profileVerified ?? existing.profile_verified;
+        const nextCf =
+          body.codeforcesHandle !== undefined
+            ? normalizePlatformHandle(body.codeforcesHandle, "codeforces")
+            : existing.codeforces_handle;
+        const nextCc =
+          body.codechefHandle !== undefined
+            ? normalizePlatformHandle(body.codechefHandle, "codechef")
+            : existing.codechef_handle;
+        const nextLc =
+          body.leetcodeHandle !== undefined
+            ? normalizePlatformHandle(body.leetcodeHandle, "leetcode")
+            : existing.leetcode_handle;
+        const nextHr =
+          body.hackerrankHandle !== undefined
+            ? normalizePlatformHandle(body.hackerrankHandle, "hackerrank")
+            : existing.hackerrank_handle;
+        const nextGfg =
+          body.gfgHandle !== undefined
+            ? normalizePlatformHandle(body.gfgHandle, "geeksforgeeks")
+            : existing.gfg_handle;
+        const nextGh =
+          body.githubUsername !== undefined
+            ? normalizePlatformHandle(body.githubUsername, "github")
+            : existing.github_username;
+
+        const { rows: profRows } = await tx.query(
+          `UPDATE participant_profiles
+           SET display_name = $1,
+               codeforces_handle = $2,
+               codechef_handle = $3,
+               leetcode_handle = $4,
+               hackerrank_handle = $5,
+               gfg_handle = $6,
+               github_username = $7,
+               year = $8,
+               category = $9,
+               base_price = $10,
+               profile_verified = $11,
+               updated_at = NOW()
+           WHERE id = $12
+           RETURNING *`,
+          [
+            nextName,
+            nextCf,
+            nextCc,
+            nextLc,
+            nextHr,
+            nextGfg,
+            nextGh,
+            nextYear,
+            nextCategory,
+            nextBasePrice,
+            nextVerified,
+            participantId,
+          ]
+        );
+
+        if (body.displayName) {
+          await tx.query("UPDATE users SET name = $1, updated_at = NOW() WHERE id = $2", [
+            nextName,
+            existing.user_id,
+          ]);
+        }
+
+        if (nextBasePrice !== existing.base_price) {
+          await tx.query(
+            `UPDATE auctions
+             SET starting_bid = $1, updated_at = NOW()
+             WHERE participant_id = $2 AND status IN ('CREATED', 'SCHEDULED')`,
+            [nextBasePrice, participantId]
+          );
+        }
+
+        return profRows[0];
+      });
+
+      await recordAudit("PARTICIPANT_UPDATED", req.user!.id, "ParticipantProfile", participantId, {
+        participantId: updated.participant_id,
+      });
+      emitAuctionEvent("leaderboard:update", {});
+      res.json({ profile: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete("/participants/:id", requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const participantId = String(req.params.id ?? "");
+    const deleted = await withTransaction(async (tx) => {
+      const { rows } = await tx.query<{
+        id: string;
+        user_id: string;
+        participant_id: string;
+        display_name: string;
+        auction_status: string;
+      }>(
+        "SELECT id, user_id, participant_id, display_name, auction_status FROM participant_profiles WHERE id = $1 FOR UPDATE",
+        [participantId]
+      );
+      const existing = rows[0];
+      if (!existing) throw new AppError("Participant not found", 404);
+      if (existing.auction_status === "LIVE" || existing.auction_status === "SOLD") {
+        throw new AppError(
+          `Cannot delete a ${existing.auction_status} participant; close or rebid the auction first`,
+          409
+        );
+      }
+
+      const { rows: liveAuctions } = await tx.query<{ id: string }>(
+        "SELECT id FROM auctions WHERE participant_id = $1 AND status IN ('LIVE', 'PAUSED') LIMIT 1",
+        [participantId]
+      );
+      if (liveAuctions.length > 0) {
+        throw new AppError("Cannot delete a participant with an active live or paused auction", 409);
+      }
+
+      await tx.query("DELETE FROM users WHERE id = $1 AND role = 'PARTICIPANT'", [existing.user_id]);
+      await tx.query("DELETE FROM participant_profiles WHERE id = $1", [participantId]);
+      return existing;
+    });
+
+    await recordAudit("PARTICIPANT_DELETED", req.user!.id, "ParticipantProfile", participantId, {
+      participantId: deleted.participant_id,
+      displayName: deleted.display_name,
+    });
+    emitAuctionEvent("leaderboard:update", {});
+    res.json({ ok: true, id: participantId });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post("/participants/sync-all", requireRole("ADMIN", "OWNER"), async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -1008,7 +1252,7 @@ const ownerInviteSchema = z.object({
   email: z.string().trim().email().toLowerCase().optional(),
   emails: z.array(z.string().trim().email().toLowerCase()).optional(),
   ownerName: z.string().trim().max(100).optional().default(""),
-  ownerNumber: z.number().int().min(1).max(10).nullable().optional(),
+  ownerNumber: z.number().int().min(1).nullable().optional(),
   initialBalance: z.number().int().min(0).nullable().optional(),
 });
 

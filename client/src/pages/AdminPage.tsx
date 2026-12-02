@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import type { AuctionItem, EventPhase, OwnerInviteItem, OwnerSummary, ParticipantItem, PlayerCategory } from "../lib/types";
-import { CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
+import { CATEGORY_BASE_PRICE_KP, CATEGORY_LABELS, formatYearLabel } from "../lib/auctionRules";
 import { CODING_PLATFORMS } from "../lib/platforms";
 import { Tabs } from "../components/ui/Tabs";
 import { StatCard } from "../components/ui/StatCard";
@@ -65,6 +65,24 @@ export function AdminPage() {
   const [participantCategory, setParticipantCategory] = useState("");
   const [participantYear, setParticipantYear] = useState("");
 
+  const [ownerToRemove, setOwnerToRemove] = useState<OwnerSummary | null>(null);
+  const [editingPlayer, setEditingPlayer] = useState<{
+    id: string;
+    participantId: string;
+    auctionStatus: string;
+    displayName: string;
+    category: PlayerCategory;
+    basePrice: string;
+    year: string;
+    profileVerified: boolean;
+    codeforcesHandle: string;
+    leetcodeHandle: string;
+    codechefHandle: string;
+    hackerrankHandle: string;
+    gfgHandle: string;
+    githubUsername: string;
+  } | null>(null);
+
   const [newOwner, setNewOwner] = useState({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
   const [inviteForm, setInviteForm] = useState({
     emailsText: "",
@@ -111,6 +129,8 @@ export function AdminPage() {
       setOverview(ov);
       setAuctions(au.auctions);
       setOwners(ow.items);
+      const nextNum = ow.items.reduce((max, o) => Math.max(max, o.ownerNumber ?? 0), 0) + 1;
+      setNewOwner((prev) => ({ ...prev, ownerNumber: String(nextNum) }));
       setOwnerInvites(inv.items);
       setParticipants(pa.items);
       setAudits(al.items);
@@ -148,11 +168,27 @@ export function AdminPage() {
           initialBalance: Number(newOwner.initialBalance),
         }),
       });
-      setNewOwner({ name: "", email: "", password: "", ownerNumber: "1", initialBalance: "20000" });
+      setNewOwner((prev) => ({
+        name: "",
+        email: "",
+        password: "",
+        ownerNumber: String((Number(prev.ownerNumber) || 0) + 1),
+        initialBalance: "20000",
+      }));
       pushToast("Owner created", "success");
       await loadAll();
     } catch (err) {
       pushToast(err instanceof ApiError ? err.message : "Failed to create owner", "error");
+    }
+  };
+
+  const handleRemoveOwner = async (owner: OwnerSummary) => {
+    try {
+      await api(`/api/admin/owners/${owner.id}`, { method: "DELETE" });
+      pushToast(`Removed owner #${owner.ownerNumber} (${owner.name})`, "success");
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to remove owner", "error");
     }
   };
 
@@ -177,7 +213,7 @@ export function AdminPage() {
           initialBalance: inviteForm.initialBalance ? Number(inviteForm.initialBalance) : null,
         }),
       });
-      setInviteForm({ emailsText: "", ownerName: "", ownerNumber: "", initialBalance: "25000" });
+      setInviteForm({ emailsText: "", ownerName: "", ownerNumber: "", initialBalance: "20000" });
       pushToast(`Registered ${emails.length} owner email(s) for signup`, "success");
       await loadAll();
     } catch (err) {
@@ -221,6 +257,45 @@ export function AdminPage() {
       await loadAll();
     } catch (err) {
       pushToast(err instanceof ApiError ? err.message : "Failed to create participant", "error");
+    }
+  };
+
+  const handleUpdatePlayer = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingPlayer) return;
+    try {
+      await api(`/api/admin/participants/${editingPlayer.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          displayName: editingPlayer.displayName,
+          category: editingPlayer.category,
+          basePrice: Number(editingPlayer.basePrice),
+          year: editingPlayer.year ? Number(editingPlayer.year) : null,
+          profileVerified: editingPlayer.profileVerified,
+          codeforcesHandle: editingPlayer.codeforcesHandle,
+          leetcodeHandle: editingPlayer.leetcodeHandle,
+          codechefHandle: editingPlayer.codechefHandle,
+          hackerrankHandle: editingPlayer.hackerrankHandle,
+          gfgHandle: editingPlayer.gfgHandle,
+          githubUsername: editingPlayer.githubUsername,
+        }),
+      });
+      pushToast(`Updated ${editingPlayer.participantId}`, "success");
+      setEditingPlayer(null);
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to update participant", "error");
+    }
+  };
+
+  const handleDeletePlayer = async (id: string, participantCode: string) => {
+    try {
+      await api(`/api/admin/participants/${id}`, { method: "DELETE" });
+      pushToast(`Removed participant ${participantCode}`, "success");
+      setEditingPlayer(null);
+      await loadAll();
+    } catch (err) {
+      pushToast(err instanceof ApiError ? err.message : "Failed to remove participant", "error");
     }
   };
 
@@ -401,6 +476,100 @@ export function AdminPage() {
             </div>
           </form>
 
+          {editingPlayer && (
+            <form onSubmit={handleUpdatePlayer} className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-medium text-[var(--text-primary)]">
+                  Edit participant · <span className="font-mono">{editingPlayer.participantId}</span>
+                </div>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setEditingPlayer(null)}>
+                  Cancel
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <input
+                  required
+                  placeholder="Full name"
+                  value={editingPlayer.displayName}
+                  onChange={(e) => setEditingPlayer({ ...editingPlayer, displayName: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm"
+                />
+                <select
+                  aria-label="Edit player category"
+                  value={editingPlayer.category}
+                  onChange={(e) => {
+                    const cat = e.target.value as PlayerCategory;
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      category: cat,
+                      basePrice: String(CATEGORY_BASE_PRICE_KP[cat]),
+                    });
+                  }}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+                >
+                  <option value="MARQUEE">Marquee (4,000 KP)</option>
+                  <option value="ELITE">Elite (3,000 KP)</option>
+                  <option value="CHALLENGER">Challenger (2,000 KP)</option>
+                  <option value="RISING_STAR">Rising Star (1,000 KP)</option>
+                </select>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  step={50}
+                  placeholder="Base price (KP)"
+                  value={editingPlayer.basePrice}
+                  onChange={(e) => setEditingPlayer({ ...editingPlayer, basePrice: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm"
+                />
+                <select
+                  aria-label="Edit academic year"
+                  value={editingPlayer.year}
+                  onChange={(e) => setEditingPlayer({ ...editingPlayer, year: e.target.value })}
+                  className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-sm"
+                >
+                  <option value="">Year unset</option>
+                  <option value="1">1st Year</option>
+                  <option value="2">2nd Year</option>
+                  <option value="3">3rd Year</option>
+                  <option value="4">4th Year</option>
+                </select>
+                {CODING_PLATFORMS.map((p) => (
+                  <input
+                    key={p.key}
+                    placeholder={p.shortLabel + " link or handle"}
+                    value={editingPlayer[p.key]}
+                    onChange={(e) => setEditingPlayer({ ...editingPlayer, [p.key]: e.target.value })}
+                    className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 font-mono text-xs"
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={editingPlayer.profileVerified}
+                    onChange={(e) => setEditingPlayer({ ...editingPlayer, profileVerified: e.target.checked })}
+                  />
+                  Profile verified
+                </label>
+                <div className="flex gap-2">
+                  {editingPlayer.auctionStatus !== "LIVE" && editingPlayer.auctionStatus !== "SOLD" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      onClick={() => void handleDeletePlayer(editingPlayer.id, editingPlayer.participantId)}
+                    >
+                      Remove participant
+                    </Button>
+                  )}
+                  <Button type="submit" size="sm">Save changes</Button>
+                </div>
+              </div>
+            </form>
+          )}
+
           <FilterPanel>
             <SearchBar
               value={participantSearch}
@@ -510,6 +679,30 @@ export function AdminPage() {
                   const queuedAuction = queuedAuctionByParticipantId.get(p.id);
                   return (
                     <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setEditingPlayer({
+                            id: p.id,
+                            participantId: p.participantId,
+                            auctionStatus: p.auctionStatus,
+                            displayName: p.displayName,
+                            category: p.category ?? "RISING_STAR",
+                            basePrice: String(p.basePrice ?? CATEGORY_BASE_PRICE_KP[p.category ?? "RISING_STAR"]),
+                            year: p.year ? String(p.year) : "",
+                            profileVerified: p.profileVerified,
+                            codeforcesHandle: p.codeforcesHandle,
+                            leetcodeHandle: p.leetcodeHandle,
+                            codechefHandle: p.codechefHandle,
+                            hackerrankHandle: p.hackerrankHandle ?? "",
+                            gfgHandle: p.gfgHandle ?? "",
+                            githubUsername: p.githubUsername,
+                          })
+                        }
+                      >
+                        Edit
+                      </Button>
                       <Button size="sm" variant="secondary" onClick={() => actionCall(`/api/admin/participants/${p.id}/verify`, { verified: !p.profileVerified }, "Verification updated")}>
                         {p.profileVerified ? "Unverify" : "Verify"}
                       </Button>
@@ -586,7 +779,6 @@ export function AdminPage() {
                 <input
                   type="number"
                   min={1}
-                  max={10}
                   placeholder="Slot #"
                   value={inviteForm.ownerNumber}
                   onChange={(e) => setInviteForm({ ...inviteForm, ownerNumber: e.target.value })}
@@ -638,7 +830,7 @@ export function AdminPage() {
               <input required placeholder="Owner name" value={newOwner.name} onChange={(e) => setNewOwner({ ...newOwner, name: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
               <input required type="email" placeholder="Email" value={newOwner.email} onChange={(e) => setNewOwner({ ...newOwner, email: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
               <input required type="password" placeholder="Password" value={newOwner.password} onChange={(e) => setNewOwner({ ...newOwner, password: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
-              <input required type="number" min={1} max={10} placeholder="#" value={newOwner.ownerNumber} onChange={(e) => setNewOwner({ ...newOwner, ownerNumber: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
+              <input required type="number" min={1} placeholder="#" value={newOwner.ownerNumber} onChange={(e) => setNewOwner({ ...newOwner, ownerNumber: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
               <input required type="number" min={0} placeholder="Initial KP" value={newOwner.initialBalance} onChange={(e) => setNewOwner({ ...newOwner, initialBalance: e.target.value })} className="h-9 rounded-[var(--radius-md)] border border-[var(--border-hairline)] px-3 text-sm" />
               <Button type="submit" size="sm">Create owner</Button>
             </div>
@@ -654,6 +846,16 @@ export function AdminPage() {
               { key: "res", header: "Reserved", align: "right", render: (o) => <Currency amount={o.reservedBalance} size="sm" /> },
               { key: "spent", header: "Spent", align: "right", render: (o) => <Currency amount={o.totalSpent} size="sm" /> },
               { key: "acq", header: "Players", align: "right", render: (o) => o.acquiredCount },
+              {
+                key: "actions",
+                header: "Action",
+                align: "right",
+                render: (o) => (
+                  <Button size="sm" variant="danger" onClick={() => setOwnerToRemove(o)}>
+                    Remove
+                  </Button>
+                ),
+              },
             ]}
           />
         </div>
@@ -712,6 +914,26 @@ export function AdminPage() {
         onConfirm={async () => {
           setResetOpen(false);
           await actionCall("/api/admin/reset", { confirmText: "RESET KAIZEN EVENT" }, "Event reset complete");
+        }}
+      />
+
+      <ConfirmationDialog
+        open={Boolean(ownerToRemove)}
+        title="Remove owner"
+        message={
+          ownerToRemove
+            ? `Remove Owner #${ownerToRemove.ownerNumber} (${ownerToRemove.name})? Any players acquired by this owner will become AVAILABLE again.`
+            : ""
+        }
+        confirmLabel="Remove owner"
+        danger
+        onCancel={() => setOwnerToRemove(null)}
+        onConfirm={async () => {
+          const target = ownerToRemove;
+          setOwnerToRemove(null);
+          if (target) {
+            await handleRemoveOwner(target);
+          }
         }}
       />
     </div>
