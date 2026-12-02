@@ -498,7 +498,13 @@ export async function getCurrentAuctionStateV1(auctionId: string) {
 export async function startAuction(
   auctionId: string | undefined,
   actorId: string,
-  options?: { requireReadyOnly?: boolean; actorRole?: string; ipAddress?: string; userAgent?: string }
+  options?: {
+    requireReadyOnly?: boolean;
+    previewSeconds?: number;
+    actorRole?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }
 ) {
   const settings = await getEventSettings();
   const txResult = await withTransaction(async (tx) => {
@@ -529,7 +535,9 @@ export async function startAuction(
     }
 
     const dbNow = await getAuthoritativeServerTime(tx);
-    const previewEndsAt = addSeconds(dbNow, 30);
+    const previewSec = options?.previewSeconds ?? env.auctionPreviewSeconds;
+    const previewEndsAt = previewSec > 0 ? addSeconds(dbNow, previewSec) : null;
+    const initialEndsAt = previewSec > 0 ? null : addSeconds(dbNow, auction.duration_seconds);
 
     const updated = await tx.query<AuctionRow>(
       `UPDATE auctions
@@ -538,19 +546,24 @@ export async function startAuction(
            current_bidder_id = NULL,
            started_at = $1,
            preview_ends_at = $2,
-           ends_at = NULL,
+           ends_at = $3,
            paused_remaining_ms = NULL,
            updated_at = NOW()
-       WHERE id = $3
+       WHERE id = $4
        RETURNING *`,
-      [dbNow.toISOString(), previewEndsAt.toISOString(), auction.id]
+      [
+        dbNow.toISOString(),
+        previewEndsAt ? previewEndsAt.toISOString() : null,
+        initialEndsAt ? initialEndsAt.toISOString() : null,
+        auction.id,
+      ]
     );
     await tx.query(
       "UPDATE participant_profiles SET auction_status = 'LIVE', updated_at = NOW() WHERE id = $1",
       [auction.participant_id]
     );
 
-    return { auction: updated.rows[0], now: dbNow, endsAt: previewEndsAt };
+    return { auction: updated.rows[0], now: dbNow, endsAt: previewEndsAt ?? initialEndsAt ?? dbNow };
   });
 
   await writeAuditLog({
@@ -628,9 +641,14 @@ export async function pauseAuction(
     assertValidAuctionTransition(toV1Status(auction.status), "PAUSED");
 
     const dbNow = await getAuthoritativeServerTime(tx);
+    const previewEndsAtRaw = (auction as AuctionRow & { preview_ends_at?: string | null }).preview_ends_at;
+    const previewRemainingMs =
+      !auction.ends_at && previewEndsAtRaw
+        ? Math.max(0, new Date(previewEndsAtRaw).getTime() - dbNow.getTime())
+        : 0;
     const remainingMs = auction.ends_at
       ? Math.max(1000, new Date(auction.ends_at).getTime() - dbNow.getTime())
-      : auction.duration_seconds * 1000;
+      : previewRemainingMs;
 
     const updated = await tx.query<AuctionRow>(
       "UPDATE auctions SET status = 'PAUSED', paused_remaining_ms = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
@@ -714,15 +732,20 @@ export async function resumeAuction(
     }
 
     const dbNow = await getAuthoritativeServerTime(tx);
-    const remainingMs = auction.paused_remaining_ms ?? auction.duration_seconds * 1000;
-    const endsAt = new Date(dbNow.getTime() + remainingMs);
+    const remainingMs = auction.paused_remaining_ms ?? 0;
+    const hasActiveBiddingDeadline = Boolean(auction.ends_at);
+    const inPreview = !hasActiveBiddingDeadline && remainingMs > 0;
+    const endsAt = hasActiveBiddingDeadline ? new Date(dbNow.getTime() + remainingMs) : null;
+    const previewEndsAt = inPreview
+      ? new Date(dbNow.getTime() + remainingMs).toISOString()
+      : (auction as AuctionRow & { preview_ends_at?: string | null }).preview_ends_at ?? null;
 
     const updated = await tx.query<AuctionRow>(
-      "UPDATE auctions SET status = 'LIVE', ends_at = $1, paused_remaining_ms = NULL, updated_at = NOW() WHERE id = $2 RETURNING *",
-      [endsAt.toISOString(), auction.id]
+      "UPDATE auctions SET status = 'LIVE', ends_at = $1, preview_ends_at = $2, paused_remaining_ms = NULL, updated_at = NOW() WHERE id = $3 RETURNING *",
+      [endsAt ? endsAt.toISOString() : null, previewEndsAt, auction.id]
     );
 
-    return { auction: updated.rows[0], endsAt, now: dbNow };
+    return { auction: updated.rows[0], endsAt: endsAt ?? dbNow, now: dbNow };
   });
 
   await writeAuditLog({
@@ -731,7 +754,7 @@ export async function resumeAuction(
     actorRole: meta?.actorRole,
     entityType: "Auction",
     entityId: txResult.auction.id,
-    newValue: { status: "LIVE", endsAt: txResult.endsAt.toISOString() },
+    newValue: { status: "LIVE", endsAt: txResult.auction.ends_at },
     ipAddress: meta?.ipAddress,
     userAgent: meta?.userAgent,
   });
